@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # sign the provenance attestation
+      attestations: write # store the provenance attestation
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -131,6 +133,13 @@ jobs:
           cd app/build/outputs/apk/release
           sha256sum "ADB-auto-enable-${VERSION_NAME}.apk" > "ADB-auto-enable-${VERSION_NAME}.apk.sha256"
           cat "ADB-auto-enable-${VERSION_NAME}.apk.sha256"
+
+      # Signed record tying the APK to this workflow run and commit.
+      # Verify with: gh attestation verify <apk> --repo mouldybread/adb-auto-enable
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: app/build/outputs/apk/release/ADB-auto-enable-*.apk
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
