@@ -5,6 +5,9 @@ nanohttpd = "2.3.1"
 libadb = "1.0.1"
 bouncycastle = "1.70"
 androidxAnnotation = "1.11.0"
+junit = "4.13.2"
+orgjson = "20260814"
+mockito = "5.25.0"
 
 [libraries]
 nanohttpd = { group = "org.nanohttpd", name = "nanohttpd", version.ref = "nanohttpd" }
@@ -13,6 +16,9 @@ conscrypt = { group = "org.conscrypt", name = "conscrypt-android", version.ref =
 bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk15on", version.ref = "bouncycastle" }
 bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk15on", version.ref = "bouncycastle" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "androidxAnnotation" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+orgjson = { group = "org.json", name = "json", version.ref = "orgjson" }
+mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
