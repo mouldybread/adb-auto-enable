@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner.
-# Simulates BOOT_COMPLETED for the debug build, then checks the service and the web
-# server on 9093. It does not do a real reboot.
-# The adb_wifi_enabled checks are diagnostic only for now: the app logs success even if
-# Settings.Global.putInt returns false, so the log line is a weak signal.
+# Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner (API 34, userdebug).
+# Simulates BOOT_COMPLETED for the debug build, then checks that the receiver fires, the service
+# and web server (9093) come up, and that wireless debugging ends up enabled.
+# On an untrusted network Android sets adb_wifi_enabled back to 0 and shows the "allow wireless
+# debugging on this network" prompt (SystemUI WifiDebuggingActivity). The script asserts that the
+# prompt appears, taps Allow, then asserts adb_wifi_enabled is 1 and stays 1.
+# If the tap cannot be performed (UI changed), the run warns and only the prompt is asserted.
+# It does not do a real reboot.
 set -Eeuo pipefail
 
 APK="${1:-$(ls app/build/outputs/apk/debug/*.apk | head -n 1)}"
@@ -13,7 +16,7 @@ RECEIVER="${PKG}/com.tpn.adbautoenable.BootReceiver"
 MAIN="${PKG}/com.tpn.adbautoenable.MainActivity"
 PORT=9093
 LOG="smoke-logcat.txt"
-TRACE="/data/local/tmp/wifi-trace"
+UI_DUMP="ui.xml"
 
 step() { echo; echo "=== $*"; }
 
@@ -47,6 +50,7 @@ wait_for() {
 
 adb_wifi_value() { adb shell settings get global adb_wifi_enabled | tr -d '\r'; }
 adb_wifi_is_0() { [[ "$(adb_wifi_value)" == "0" ]]; }
+adb_wifi_is_1() { [[ "$(adb_wifi_value)" == "1" ]]; }
 
 service_running() {
   local out
@@ -80,23 +84,40 @@ wifi_write_denied() {
   grep -q 'permission WRITE_SECURE_SETTINGS missing' <<< "$out"
 }
 
-trace_done() { adb shell test -f "${TRACE}.done"; }
+prompt_launched() {
+  local out
+  out="$(adb logcat -d)"
+  grep -qE 'START u0 .*WifiDebuggingActivity' <<< "$out"
+}
 
-start_device_trace() {
-  local sh_file
-  sh_file="$(mktemp)"
-  cat > "$sh_file" <<'EOF'
-#!/system/bin/sh
-i=0
-while [ "$i" -lt 150 ]; do
-  echo "$(date +%s.%N) $(cmd settings get global adb_wifi_enabled)" >> /data/local/tmp/wifi-trace
-  i=$((i + 1))
-done
-touch /data/local/tmp/wifi-trace.done
-EOF
-  adb shell "rm -f ${TRACE} ${TRACE}.done"
-  adb push "$sh_file" /data/local/tmp/wifi-trace.sh > /dev/null
-  adb shell "chmod 755 /data/local/tmp/wifi-trace.sh; nohup /data/local/tmp/wifi-trace.sh < /dev/null > /dev/null 2>&1 &"
+dump_ui() {
+  adb shell rm -f /sdcard/ui.xml > /dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || return 1
+  adb pull /sdcard/ui.xml "$UI_DUMP" > /dev/null 2>&1 || return 1
+}
+
+tap_allow() {
+  local xy
+  dump_ui || return 1
+  xy="$(python3 - "$UI_DUMP" <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for node in root.iter("node"):
+    if node.get("package") != "com.android.systemui":
+        continue
+    text = (node.get("text") or "").strip().lower()
+    if node.get("resource-id") == "android:id/button1" or text == "allow":
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds") or "")
+        if m:
+            x1, y1, x2, y2 = (int(v) for v in m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            sys.exit(0)
+sys.exit(1)
+PY
+)" || return 1
+  # shellcheck disable=SC2086
+  adb shell input tap $xy
 }
 
 step "Emulator info"
@@ -137,13 +158,12 @@ adb_wifi_is_0 || fail "could not reset adb_wifi_enabled to 0"
 
 step "Send BOOT_COMPLETED to the receiver"
 adb logcat -c
-start_device_trace
 # The 'Broadcast completed' text is the assertion; the exit status of am is not reliable.
 OUT="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$RECEIVER" 2>&1)" || true
 echo "$OUT"
 grep -q 'Broadcast completed' <<< "$OUT" || fail "broadcast was not delivered"
 
-step "Assert results"
+step "Assert boot path"
 wait_for "BootReceiver logged the boot event" 15 boot_logged || fail "BootReceiver never logged a boot event"
 wait_for "AdbConfigService running" 30 service_running || fail "service is not running after the broadcast"
 wait_for "web server answering on ${PORT}" 30 web_up || fail "web server is not answering on ${PORT}"
@@ -152,24 +172,22 @@ if wifi_write_denied; then
   fail "app could not write secure settings (WRITE_SECURE_SETTINGS missing)"
 fi
 
-step "Diagnostics: what happens to adb_wifi_enabled (informational)"
-wait_for "device trace finished" 30 trace_done || echo "warn: device trace did not finish"
-TRACE_OUT="$(adb shell cat "$TRACE" | tr -d '\r')" || true
-echo "samples: $(wc -l <<< "$TRACE_OUT")"
-echo "--- value changes (epoch seconds, value) ---"
-awk '{ if ($2 != prev) { print $1, $2; prev = $2 } }' <<< "$TRACE_OUT"
-if awk '$2 == "1" { found = 1 } END { exit !found }' <<< "$TRACE_OUT"; then
-  echo "info: adb_wifi_enabled was observed as 1 after the broadcast"
+step "Approve the wireless debugging prompt, then check adb_wifi_enabled"
+wait_for "system showed the wireless debugging prompt" 10 prompt_launched || fail "the app's adb_wifi_enabled write never reached the system (no WifiDebuggingActivity launch)"
+if wait_for "tapped Allow in the prompt" 10 tap_allow; then
+  wait_for "adb_wifi_enabled is 1" 15 adb_wifi_is_1 || fail "adb_wifi_enabled is '$(adb_wifi_value)' after approving the prompt, expected 1"
+  sleep 5
+  adb_wifi_is_1 || fail "adb_wifi_enabled did not stay 1 (now '$(adb_wifi_value)')"
+  echo "ok: adb_wifi_enabled stayed 1 after the prompt was approved"
 else
-  echo "info: adb_wifi_enabled was never observed as 1 after the broadcast"
+  echo "::warning::Could not tap Allow in the wireless debugging prompt; only the prompt launch was asserted"
+  echo "--- SystemUI nodes in the last UI dump ---"
+  if [[ -f "$UI_DUMP" ]]; then
+    grep -o '<node[^>]*package="com.android.systemui"[^>]*>' "$UI_DUMP" | head -n 40 || true
+  else
+    echo "(no UI dump available)"
+  fi
 fi
-echo "--- control: write 1 from the adb shell ---"
-adb shell settings put global adb_wifi_enabled 1
-sleep 3
-echo "control: value 3s after 'settings put global adb_wifi_enabled 1' from the shell: $(adb_wifi_value)"
-adb shell settings put global adb_wifi_enabled 0 || true
-echo "--- system log lines about wireless debugging ---"
-adb logcat -d | grep -iE 'AdbDebuggingManager|AdbService|adb_wifi|wireless debugging|WifiDebug' | tail -n 60 || true
 
 dump_logs > /dev/null
 echo
