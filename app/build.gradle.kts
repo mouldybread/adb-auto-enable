@@ -99,6 +99,6 @@ android {
     implementation(libs.bouncycastle.bcpkix)
     implementation(libs.androidx.annotation)
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20260814")
     testImplementation("org.mockito:mockito-core:5.14.2")
 }
