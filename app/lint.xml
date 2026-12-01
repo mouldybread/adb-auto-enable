@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Reported inside bcpkix and libadb jars (third-party bytecode), not this project's source. -->
+    <issue id="TrustAllX509TrustManager" severity="ignore" />
+
+    <!-- MainActivity builds its UI in code with English-only strings; no translations planned. -->
+    <issue id="SetTextI18n" severity="ignore" />
+</lint>
