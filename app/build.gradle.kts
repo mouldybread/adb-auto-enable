@@ -98,7 +98,7 @@ android {
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.bouncycastle.bcpkix)
     implementation(libs.androidx.annotation)
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260814")
-    testImplementation("org.mockito:mockito-core:5.25.0")
+    testImplementation(libs.junit)
+    testImplementation(libs.orgjson)
+    testImplementation(libs.mockito.core)
 }
