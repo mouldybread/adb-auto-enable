@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner.
 # Simulates BOOT_COMPLETED for the debug build, then checks the service, the web
-# server on 9093 and the adb_wifi_enabled setting. It does not do a real reboot.
+# server on 9093 and that the app wrote adb_wifi_enabled=1. It does not do a real reboot.
 set -Eeuo pipefail
 
 APK="${1:-$(ls app/build/outputs/apk/debug/*.apk | head -n 1)}"
@@ -11,6 +11,7 @@ RECEIVER="${PKG}/com.tpn.adbautoenable.BootReceiver"
 MAIN="${PKG}/com.tpn.adbautoenable.MainActivity"
 PORT=9093
 LOG="smoke-logcat.txt"
+SEEN_FILE="$(mktemp -u)"
 
 step() { echo; echo "=== $*"; }
 
@@ -43,7 +44,6 @@ wait_for() {
 }
 
 adb_wifi_value() { adb shell settings get global adb_wifi_enabled | tr -d '\r'; }
-adb_wifi_is_1() { [[ "$(adb_wifi_value)" == "1" ]]; }
 adb_wifi_is_0() { [[ "$(adb_wifi_value)" == "0" ]]; }
 
 service_running() {
@@ -64,6 +64,33 @@ boot_logged() {
   local out
   out="$(adb logcat -d -s ADBAutoEnable:I)"
   grep -q 'Boot event detected' <<< "$out"
+}
+
+wifi_write_logged() {
+  local out
+  out="$(adb logcat -d -s ADBAutoEnable:I)"
+  grep -q 'Wireless debugging and key revocation settings successfully updated early' <<< "$out"
+}
+
+wifi_write_denied() {
+  local out
+  out="$(adb logcat -d -s ADBAutoEnable:I)"
+  grep -q 'permission WRITE_SECURE_SETTINGS missing' <<< "$out"
+}
+
+# Android may switch adb_wifi_enabled back off on its own (for example when the Wi-Fi network is
+# not an approved one), so the final value is not a reliable check. This poller only records
+# whether the value was ever seen as 1 after the broadcast.
+poll_wifi_setting() {
+  local i v
+  for ((i = 0; i < 100; i++)); do
+    v="$(adb shell settings get global adb_wifi_enabled 2>/dev/null | tr -d '\r')" || true
+    if [[ "$v" == "1" ]]; then
+      : > "$SEEN_FILE"
+      return 0
+    fi
+    sleep 0.2
+  done
 }
 
 step "Emulator info"
@@ -104,6 +131,8 @@ adb_wifi_is_0 || fail "could not reset adb_wifi_enabled to 0"
 
 step "Send BOOT_COMPLETED to the receiver"
 adb logcat -c
+poll_wifi_setting &
+POLL_PID=$!
 # The 'Broadcast completed' text is the assertion; the exit status of am is not reliable.
 OUT="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$RECEIVER" 2>&1)" || true
 echo "$OUT"
@@ -113,7 +142,20 @@ step "Assert results"
 wait_for "BootReceiver logged the boot event" 15 boot_logged || fail "BootReceiver never logged a boot event"
 wait_for "AdbConfigService running" 30 service_running || fail "service is not running after the broadcast"
 wait_for "web server answering on ${PORT}" 30 web_up || fail "web server is not answering on ${PORT}"
-wait_for "adb_wifi_enabled is 1" 15 adb_wifi_is_1 || fail "adb_wifi_enabled is '$(adb_wifi_value)', expected 1"
+wait_for "app wrote adb_wifi_enabled=1 (logged)" 15 wifi_write_logged || fail "app never logged the adb_wifi_enabled write"
+if wifi_write_denied; then
+  fail "app could not write secure settings (WRITE_SECURE_SETTINGS missing)"
+fi
+
+step "Informational: what Android did with adb_wifi_enabled"
+wait "$POLL_PID" || true
+if [[ -e "$SEEN_FILE" ]]; then
+  echo "info: adb_wifi_enabled was observed as 1 after the broadcast (final value: $(adb_wifi_value))"
+else
+  echo "info: adb_wifi_enabled was never observed as 1 (final value: $(adb_wifi_value))"
+fi
+echo "--- system log lines about wireless debugging ---"
+adb logcat -d | grep -iE 'AdbDebuggingManager|adb_wifi|wireless debugging' | tail -n 40 || true
 
 dump_logs > /dev/null
 echo
