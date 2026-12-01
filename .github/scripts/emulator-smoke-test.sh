@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner.
-# Simulates BOOT_COMPLETED for the debug build, then checks the service, the web
-# server on 9093 and that the app wrote adb_wifi_enabled=1. It does not do a real reboot.
+# Simulates BOOT_COMPLETED for the debug build, then checks the service and the web
+# server on 9093. It does not do a real reboot.
+# The adb_wifi_enabled checks are diagnostic only for now: the app logs success even if
+# Settings.Global.putInt returns false, so the log line is a weak signal.
 set -Eeuo pipefail
 
 APK="${1:-$(ls app/build/outputs/apk/debug/*.apk | head -n 1)}"
@@ -11,7 +13,7 @@ RECEIVER="${PKG}/com.tpn.adbautoenable.BootReceiver"
 MAIN="${PKG}/com.tpn.adbautoenable.MainActivity"
 PORT=9093
 LOG="smoke-logcat.txt"
-SEEN_FILE="$(mktemp -u)"
+TRACE="/data/local/tmp/wifi-trace"
 
 step() { echo; echo "=== $*"; }
 
@@ -78,19 +80,23 @@ wifi_write_denied() {
   grep -q 'permission WRITE_SECURE_SETTINGS missing' <<< "$out"
 }
 
-# Android may switch adb_wifi_enabled back off on its own (for example when the Wi-Fi network is
-# not an approved one), so the final value is not a reliable check. This poller only records
-# whether the value was ever seen as 1 after the broadcast.
-poll_wifi_setting() {
-  local i v
-  for ((i = 0; i < 100; i++)); do
-    v="$(adb shell settings get global adb_wifi_enabled 2>/dev/null | tr -d '\r')" || true
-    if [[ "$v" == "1" ]]; then
-      : > "$SEEN_FILE"
-      return 0
-    fi
-    sleep 0.2
-  done
+trace_done() { adb shell test -f "${TRACE}.done"; }
+
+start_device_trace() {
+  local sh_file
+  sh_file="$(mktemp)"
+  cat > "$sh_file" <<'EOF'
+#!/system/bin/sh
+i=0
+while [ "$i" -lt 150 ]; do
+  echo "$(date +%s.%N) $(cmd settings get global adb_wifi_enabled)" >> /data/local/tmp/wifi-trace
+  i=$((i + 1))
+done
+touch /data/local/tmp/wifi-trace.done
+EOF
+  adb shell "rm -f ${TRACE} ${TRACE}.done"
+  adb push "$sh_file" /data/local/tmp/wifi-trace.sh > /dev/null
+  adb shell "chmod 755 /data/local/tmp/wifi-trace.sh; nohup /data/local/tmp/wifi-trace.sh < /dev/null > /dev/null 2>&1 &"
 }
 
 step "Emulator info"
@@ -131,8 +137,7 @@ adb_wifi_is_0 || fail "could not reset adb_wifi_enabled to 0"
 
 step "Send BOOT_COMPLETED to the receiver"
 adb logcat -c
-poll_wifi_setting &
-POLL_PID=$!
+start_device_trace
 # The 'Broadcast completed' text is the assertion; the exit status of am is not reliable.
 OUT="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$RECEIVER" 2>&1)" || true
 echo "$OUT"
@@ -142,20 +147,29 @@ step "Assert results"
 wait_for "BootReceiver logged the boot event" 15 boot_logged || fail "BootReceiver never logged a boot event"
 wait_for "AdbConfigService running" 30 service_running || fail "service is not running after the broadcast"
 wait_for "web server answering on ${PORT}" 30 web_up || fail "web server is not answering on ${PORT}"
-wait_for "app wrote adb_wifi_enabled=1 (logged)" 15 wifi_write_logged || fail "app never logged the adb_wifi_enabled write"
+wait_for "app logged the adb_wifi_enabled write" 15 wifi_write_logged || fail "app never logged the adb_wifi_enabled write"
 if wifi_write_denied; then
   fail "app could not write secure settings (WRITE_SECURE_SETTINGS missing)"
 fi
 
-step "Informational: what Android did with adb_wifi_enabled"
-wait "$POLL_PID" || true
-if [[ -e "$SEEN_FILE" ]]; then
-  echo "info: adb_wifi_enabled was observed as 1 after the broadcast (final value: $(adb_wifi_value))"
+step "Diagnostics: what happens to adb_wifi_enabled (informational)"
+wait_for "device trace finished" 30 trace_done || echo "warn: device trace did not finish"
+TRACE_OUT="$(adb shell cat "$TRACE" | tr -d '\r')" || true
+echo "samples: $(wc -l <<< "$TRACE_OUT")"
+echo "--- value changes (epoch seconds, value) ---"
+awk '{ if ($2 != prev) { print $1, $2; prev = $2 } }' <<< "$TRACE_OUT"
+if awk '$2 == "1" { found = 1 } END { exit !found }' <<< "$TRACE_OUT"; then
+  echo "info: adb_wifi_enabled was observed as 1 after the broadcast"
 else
-  echo "info: adb_wifi_enabled was never observed as 1 (final value: $(adb_wifi_value))"
+  echo "info: adb_wifi_enabled was never observed as 1 after the broadcast"
 fi
+echo "--- control: write 1 from the adb shell ---"
+adb shell settings put global adb_wifi_enabled 1
+sleep 3
+echo "control: value 3s after 'settings put global adb_wifi_enabled 1' from the shell: $(adb_wifi_value)"
+adb shell settings put global adb_wifi_enabled 0 || true
 echo "--- system log lines about wireless debugging ---"
-adb logcat -d | grep -iE 'AdbDebuggingManager|adb_wifi|wireless debugging' | tail -n 40 || true
+adb logcat -d | grep -iE 'AdbDebuggingManager|AdbService|adb_wifi|wireless debugging|WifiDebug' | tail -n 60 || true
 
 dump_logs > /dev/null
 echo
