@@ -67,8 +67,6 @@ jobs:
     name: Android lint
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Non-blocking until the existing lint baseline is triaged; remove to enforce.
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -85,6 +83,7 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Fails the job on lint errors only; warnings are reported in the artifact.
       - name: Run lint
         run: >-
           ./gradlew --stacktrace :app:lintDebug
