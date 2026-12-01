@@ -2,7 +2,7 @@
 # Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner.
 # Simulates BOOT_COMPLETED for the debug build, then checks the service, the web
 # server on 9093 and the adb_wifi_enabled setting. It does not do a real reboot.
-set -euo pipefail
+set -Eeuo pipefail
 
 APK="${1:-$(ls app/build/outputs/apk/debug/*.apk | head -n 1)}"
 PKG="com.tpn.adbautoenable.debug"
@@ -25,6 +25,9 @@ fail() {
   dump_logs >&2
   exit 1
 }
+
+# Any unexpected command failure must be loud, not silent.
+trap 'rc=$?; echo "SMOKE TEST ERROR: line ${LINENO} exited with status ${rc}" >&2; dump_logs >&2' ERR
 
 wait_for() {
   local desc="$1" tries="$2" i
@@ -84,7 +87,7 @@ step "Grant WRITE_SECURE_SETTINGS"
 adb shell pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
 PERMS="$(adb shell dumpsys package "$PKG")"
 grep -q 'android.permission.WRITE_SECURE_SETTINGS: granted=true' <<< "$PERMS" || fail "WRITE_SECURE_SETTINGS was not granted"
-adb forward "tcp:${PORT}" "tcp:${PORT}"
+adb forward "tcp:${PORT}" "tcp:${PORT}" > /dev/null
 
 step "Take the app out of the stopped state, then stop its service"
 # A fresh install is in the stopped state and gets no broadcasts until opened once (see README).
@@ -92,7 +95,8 @@ step "Take the app out of the stopped state, then stop its service"
 adb shell am start -W -n "$MAIN" > /dev/null
 wait_for "service started by MainActivity" 15 service_running || fail "MainActivity did not start the service"
 adb shell input keyevent KEYCODE_HOME
-adb shell am stopservice -n "${PKG}/${SERVICE}" > /dev/null
+# am stopservice exits non-zero (255) even when it reports "Service stopped"; verify via wait_for instead.
+adb shell am stopservice -n "${PKG}/${SERVICE}" || true
 wait_for "service stopped" 15 service_stopped || fail "could not stop the service before the test"
 wait_for "web server down" 15 web_down || fail "web server still answering before the broadcast"
 adb shell settings put global adb_wifi_enabled 0
@@ -100,7 +104,8 @@ adb_wifi_is_0 || fail "could not reset adb_wifi_enabled to 0"
 
 step "Send BOOT_COMPLETED to the receiver"
 adb logcat -c
-OUT="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$RECEIVER")"
+# The 'Broadcast completed' text is the assertion; the exit status of am is not reliable.
+OUT="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$RECEIVER" 2>&1)" || true
 echo "$OUT"
 grep -q 'Broadcast completed' <<< "$OUT" || fail "broadcast was not delivered"
 
