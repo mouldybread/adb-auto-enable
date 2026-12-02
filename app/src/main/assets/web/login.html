@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ADB Auto-Enable - Log in</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <h1>🔧 ADB Auto-Enable</h1>
+
+    <div class="card">
+        <h2>🔑 Access code required</h2>
+        <div class="instruction">
+            Enter the 6-digit access code shown on the device, on the main screen of the ADB Auto-Enable app.
+        </div>
+        <form id="login-form">
+            <input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" autofocus />
+            <button type="submit">Log in</button>
+        </form>
+        <div id="login-error" class="error"></div>
+    </div>
+
+    <script src="/login.js"></script>
+</body>
+</html>

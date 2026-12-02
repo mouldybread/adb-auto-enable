@@ -17,7 +17,7 @@
 Android 14 introduces enhanced ADB security which disables and randomises the port used after sleep/reboot, breaking automation setups. Auto ADB Enable automatically re-enables wireless ADB, maintaining remote access for non-interactive devices.
 
 > [!WARNING]
-> **SECURITY WARNING:** This application enables Android Debug Bridge (ADB) on your configured port (default 5555), which provides remote access to your device with full system privileges. While ADB connections require RSA key authentication (users must accept the connection on first pairing), **once a computer is authorized, it has permanent unrestricted access** to install applications, access all data, execute shell commands, and take complete control of your device without further prompts. Additionally, the RSA authentication prompt is vulnerable to overlay attacks where malicious apps can trick users into authorizing connections. **This app should ONLY be used on isolated or trusted networks** (such as a home network behind a firewall with no port forwarding) and **NEVER on public WiFi, guest networks, or any network you do not fully control**. Exposing ADB to the internet or untrusted networks can result in complete device compromise if an attacker gains authorization, either through social engineering, overlay attacks, or physical access to previously paired computers. Use this tool only on devices you own and ensure your network is properly secured with a firewall blocking external access.
+> **SECURITY WARNING:** This application enables Android Debug Bridge (ADB) on your configured port (default 5555), which provides remote access to your device with full system privileges. While ADB connections require RSA key authentication (users must accept the connection on first pairing), **once a computer is authorized, it has permanent unrestricted access** to install applications, access all data, execute shell commands, and take complete control of your device without further prompts. Additionally, the RSA authentication prompt is vulnerable to overlay attacks where malicious apps can trick users into authorizing connections. **This app should ONLY be used on isolated or trusted networks** (such as a home network behind a firewall with no port forwarding) and **NEVER on public WiFi, guest networks, or any network you do not fully control**. Exposing ADB to the internet or untrusted networks can result in complete device compromise if an attacker gains authorization, either through social engineering, overlay attacks, or physical access to previously paired computers. Use this tool only on devices you own and ensure your network is properly secured with a firewall blocking external access. The web interface on port 9093 is protected by a 6-digit access code but is served over plain HTTP, so use it only on a network you trust (see [Web Interface and API](#web-interface-and-api)).
 
 <p align="center">
   <img src="gui2.png" alt="GUI Description" width="700">
@@ -44,11 +44,11 @@ adb install app/build/outputs/apk/release/app-release.apk
 ```
 
 > [!IMPORTANT]
-> **First-Time Installation Note:** After installing the APK, you **must open the app on your device once** (via *Settings → Apps → See All Apps → ADB Auto-Enable*) to start the background web server before you can access `http://your-device-ip:9093`.
+> **First-Time Installation Note:** After installing the APK, you **must open the app on your device once** (via *Settings → Apps → See All Apps → ADB Auto-Enable*) to start the background web server before you can access `http://your-device-ip:9093`. The app's main screen also shows the 6-digit **access code** that the web interface asks for.
 
 ### 2. Initial Pairing
 
-1. Navigate to `http://your-device-ip:9093` in a browser.
+1. Navigate to `http://your-device-ip:9093` in a browser and enter the 6-digit access code shown on the app's main screen on the device.
 2. On your Android device:
    - Go to **Settings → Developer Options → Wireless Debugging**
    - Tap **"Pair device with pairing code"**
@@ -81,11 +81,11 @@ Android picks a new Wireless Debugging port at random, so with switching off you
 
 - **On the device:** use the **Switch ADB to legacy TCP port on boot** switch on the app's main screen.
 - **In the web interface:** use the **Legacy ADB Port Switching** card.
-- **Over HTTP:**
+- **Over HTTP** (send the access code with every request, see [Web Interface and API](#web-interface-and-api)):
 
 ```bash
 # turn port switching off (use enabled=true to turn it back on)
-curl -X POST -d 'enabled=false' http://your-device-ip:9093/api/switchport
+curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip:9093/api/switchport
 ```
 
 `GET /api/status` includes `switchPortEnabled`.
@@ -96,6 +96,33 @@ curl -X POST -d 'enabled=false' http://your-device-ip:9093/api/switchport
 - **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
 - Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
 - On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
+
+## Web Interface and API
+
+The web interface (`http://your-device-ip:9093`) and the HTTP API need a 6-digit **access code**. The device generates it and shows it on the app's main screen. **Generate new code** on that screen replaces it and logs out every browser and script.
+
+- **Browser:** enter the code on the login page. The browser stays logged in for a year, or until you log out or generate a new code.
+- **Scripts:** send the code in an `X-Access-Code` header, or log in once with `POST /api/login` and reuse the session cookie.
+
+```bash
+curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
+```
+
+Wrong codes are rate limited. Five wrong codes from one address lock that address out for a minute, and each further lockout doubles the wait, up to an hour. Every endpoint, with examples, is documented in [API.md](API.md).
+
+Good to know:
+
+- Use the device's IP address in the URL. Requests that use another hostname, or that come through a reverse proxy, are refused.
+- The server uses plain HTTP, so someone who can watch your network can read the code. Use it on a network you trust.
+- To keep the web server off, turn off **Enable Web Interface on Boot** on the app's main screen.
+
+### Upgrading from a version without the access code
+
+1. Open the app once and note the access code on its main screen.
+2. Add the code to every script, Home Assistant setup or other tool that calls the API (the `X-Access-Code` header).
+3. `/api/switch` and `/api/test` now require `POST`. They used to accept `GET`.
+4. `/api/webserver` now requires `enabled=true` or `enabled=false`. It used to treat a missing value as `true`.
+5. Call the device by its IP address, not by a hostname.
 
 ## Troubleshooting
 ### Pairing fails
@@ -144,6 +171,8 @@ The web server runs on port 9093 in a foreground service. If you can't access it
    ```
 2. Verify the device IP address on the main app screen.
 3. Ensure you are accessing from the same network subnet: `http://device-ip:9093`.
+4. `403 Unrecognized Host header` means the URL uses a hostname or an IP that is not the device's current IP. Use the IP address shown on the main app screen.
+5. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
 
 ##  How It Works
 
@@ -163,14 +192,18 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 ```text
 adb-auto-enable/
 ├── app/src/main/java/com/tpn/adbautoenable/
-│   ├── MainActivity.java          # Shows the web UI address and on-device switches
+│   ├── MainActivity.java          # Shows the web UI address, access code and on-device switches
 │   ├── AdbConfigService.java      # Foreground service executing boot sequence
 │   ├── BootReceiver.java          # Instant boot broadcast receiver
 │   ├── AdbHelper.java             # Wire protocol implementation & port switcher
 │   ├── NetworkUtils.java          # Live IP resolution & connectivity checks
+│   ├── AccessControl.java         # Access code, sessions and brute-force limits
+│   ├── PrefsAccessStore.java      # Stores the access code and session hashes
+│   ├── RequestGuard.java          # Host, Origin and request size checks
 │   └── WebServer.java             # NanoHTTPD web server, API and live logs
-├── app/src/main/assets/web/       # Web UI served by WebServer (index.html, style.css, app.js)
+├── app/src/main/assets/web/       # Web UI served by WebServer (index.html, login.html, style.css, app.js, login.js, session.js)
 ├── app/src/main/AndroidManifest.xml
+├── API.md                         # HTTP API reference
 └── README.md
 ```
 

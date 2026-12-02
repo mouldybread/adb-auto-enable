@@ -1,0 +1,171 @@
+package com.tpn.adbautoenable;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.security.SecureRandom;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.Before;
+import org.junit.Test;
+
+public class AccessControlTest {
+    private static final AccessControl.Outcome OK = AccessControl.Outcome.OK;
+    private static final AccessControl.Outcome WRONG = AccessControl.Outcome.WRONG_CODE;
+    private static final AccessControl.Outcome LOCKED = AccessControl.Outcome.LOCKED;
+
+    private final Map<String, String> data = new HashMap<>();
+    private long now;
+    private AccessControl access;
+
+    @Before
+    public void setUp() {
+        data.clear();
+        now = 1_000_000L;
+        access = new AccessControl(new AccessControl.Store() {
+            @Override
+            public String getString(String key) {
+                return data.get(key);
+            }
+
+            @Override
+            public void putString(String key, String value) {
+                data.put(key, value);
+            }
+        }, () -> now, new SecureRandom());
+    }
+
+    private String wrong() {
+        return access.getOrCreateCode().equals("000000") ? "000001" : "000000";
+    }
+
+    private AccessControl.Outcome check(String client, String code) {
+        return access.checkCode(client, code).outcome;
+    }
+
+    @Test
+    public void codeIsSixDigitsAndStable() {
+        String code = access.getOrCreateCode();
+        assertTrue(code.matches("[0-9]{6}"));
+        assertEquals(code, access.getOrCreateCode());
+    }
+
+    @Test
+    public void regenerateChangesCodeAndRevokesSessions() {
+        String old = access.getOrCreateCode();
+        String token = access.issueSession();
+        String fresh = access.regenerateCode();
+        assertNotEquals(old, fresh);
+        assertEquals(fresh, access.getOrCreateCode());
+        assertFalse(access.isValidSession(token));
+    }
+
+    @Test
+    public void correctCodeIsAcceptedWithOrWithoutSpaces() {
+        String code = access.getOrCreateCode();
+        assertEquals(OK, check("a", code));
+        assertEquals(OK, check("a", code.substring(0, 3) + " " + code.substring(3)));
+    }
+
+    @Test
+    public void wrongOrMalformedCodesAreRejected() {
+        access.getOrCreateCode();
+        assertEquals(WRONG, check("a", wrong()));
+        assertEquals(WRONG, check("a", "abcdef"));
+        assertEquals(WRONG, check("a", ""));
+        assertEquals(WRONG, check("a", null));
+    }
+
+    @Test
+    public void fiveWrongCodesLockTheClientEvenForTheRightCode() {
+        String code = access.getOrCreateCode();
+        for (int i = 0; i < 5; i++) {
+            assertEquals(WRONG, check("a", wrong()));
+        }
+        AccessControl.Result locked = access.checkCode("a", code);
+        assertEquals(LOCKED, locked.outcome);
+        assertEquals(60, locked.retryAfterSeconds);
+        now += 61_000;
+        assertEquals(OK, check("a", code));
+    }
+
+    @Test
+    public void lockoutDoublesEachTime() {
+        String code = access.getOrCreateCode();
+        for (int i = 0; i < 5; i++) {
+            check("a", wrong());
+        }
+        now += 61_000;
+        for (int i = 0; i < 5; i++) {
+            assertEquals(WRONG, check("a", wrong()));
+        }
+        AccessControl.Result second = access.checkCode("a", code);
+        assertEquals(LOCKED, second.outcome);
+        assertEquals(120, second.retryAfterSeconds);
+    }
+
+    @Test
+    public void successClearsEarlierFailures() {
+        String code = access.getOrCreateCode();
+        for (int i = 0; i < 4; i++) {
+            assertEquals(WRONG, check("a", wrong()));
+        }
+        assertEquals(OK, check("a", code));
+        for (int i = 0; i < 4; i++) {
+            assertEquals(WRONG, check("a", wrong()));
+        }
+        assertEquals(OK, check("a", code));
+    }
+
+    @Test
+    public void lockoutIsPerClient() {
+        String code = access.getOrCreateCode();
+        for (int i = 0; i < 5; i++) {
+            check("a", wrong());
+        }
+        assertEquals(LOCKED, check("a", code));
+        assertEquals(OK, check("b", code));
+    }
+
+    @Test
+    public void manyClientsTogetherHitTheGlobalLimit() {
+        String code = access.getOrCreateCode();
+        for (int i = 0; i < 20; i++) {
+            assertEquals(WRONG, check("client" + i, wrong()));
+        }
+        AccessControl.Result blocked = access.checkCode("fresh", code);
+        assertEquals(LOCKED, blocked.outcome);
+        assertEquals(600, blocked.retryAfterSeconds);
+        now += 600_001;
+        assertEquals(OK, check("fresh", code));
+    }
+
+    @Test
+    public void sessionsAreValidUntilRevoked() {
+        String token = access.issueSession();
+        assertTrue(access.isValidSession(token));
+        assertFalse(access.isValidSession("nope"));
+        assertFalse(access.isValidSession(null));
+        access.revokeSession(token);
+        assertFalse(access.isValidSession(token));
+    }
+
+    @Test
+    public void onlyHashesOfTokensAreStored() {
+        String token = access.issueSession();
+        assertFalse(data.get("access_sessions").contains(token));
+    }
+
+    @Test
+    public void oldestSessionsAreDroppedAfterTheLimit() {
+        String first = access.issueSession();
+        String last = first;
+        for (int i = 0; i < AccessControl.MAX_SESSIONS; i++) {
+            last = access.issueSession();
+        }
+        assertFalse(access.isValidSession(first));
+        assertTrue(access.isValidSession(last));
+    }
+}

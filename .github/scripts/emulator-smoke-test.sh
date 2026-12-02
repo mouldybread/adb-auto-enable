@@ -2,6 +2,8 @@
 # Boot-path smoke test. Runs inside reactivecircus/android-emulator-runner (API 34, userdebug).
 # Simulates BOOT_COMPLETED for the debug build, then checks that the receiver fires, the service
 # and web server (9093) come up, and that wireless debugging ends up enabled.
+# The web server requires an access code: the test checks that an unauthenticated request gets 401,
+# and, when it can read the code from the device (adb root), that the code opens /api/status.
 # On an untrusted network Android sets adb_wifi_enabled back to 0 and shows the "allow wireless
 # debugging on this network" prompt (SystemUI WifiDebuggingActivity). The script asserts that the
 # prompt appears, taps Allow, then asserts adb_wifi_enabled is 1 and stays 1.
@@ -59,12 +61,27 @@ service_running() {
 }
 service_stopped() { ! service_running; }
 
+# The web server requires the access code. An unauthenticated request answering 401 with the
+# "Access code required" message shows that the server is up and the access check is in place.
 web_up() {
   local out
-  out="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/status")"
-  grep -q '"lastStatus"' <<< "$out"
+  out="$(curl -sS --max-time 3 "http://127.0.0.1:${PORT}/api/status")"
+  grep -q 'Access code required' <<< "$out"
 }
 web_down() { ! web_up; }
+
+# Reads the access code from the app's preferences. Needs adb root, which this test already uses.
+read_access_code() {
+  local f out
+  for f in "/data/user_de/0/${PKG}/shared_prefs/ADBAutoEnablePrefs.xml" "/data/data/${PKG}/shared_prefs/ADBAutoEnablePrefs.xml"; do
+    out="$(adb shell "cat ${f}" 2> /dev/null | tr -d '\r' | grep -o 'name="access_code">[0-9]*' | grep -o '[0-9]*$' | head -n 1)" || true
+    if [[ -n "$out" ]]; then
+      echo "$out"
+      return 0
+    fi
+  done
+  return 1
+}
 
 boot_logged() {
   local out
@@ -170,6 +187,20 @@ wait_for "web server answering on ${PORT}" 30 web_up || fail "web server is not 
 wait_for "app logged the adb_wifi_enabled write" 15 wifi_write_logged || fail "app never logged the adb_wifi_enabled write"
 if wifi_write_denied; then
   fail "app could not write secure settings (WRITE_SECURE_SETTINGS missing)"
+fi
+
+step "Check the access code"
+HTTP_NO_CODE="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/status")"
+[[ "$HTTP_NO_CODE" == "401" ]] || fail "/api/status without a code returned ${HTTP_NO_CODE}, expected 401"
+HTTP_BAD_CODE="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -H 'X-Access-Code: abcdef' "http://127.0.0.1:${PORT}/api/status")"
+[[ "$HTTP_BAD_CODE" == "401" ]] || fail "/api/status with a wrong code returned ${HTTP_BAD_CODE}, expected 401"
+echo "ok: requests without the right code are refused"
+if ACCESS_CODE="$(read_access_code)"; then
+  AUTH_OUT="$(curl -sS --max-time 3 -H "X-Access-Code: ${ACCESS_CODE}" "http://127.0.0.1:${PORT}/api/status")"
+  grep -q '"lastStatus"' <<< "$AUTH_OUT" || fail "/api/status with the right code did not return the status (got: ${AUTH_OUT})"
+  echo "ok: the access code opens /api/status"
+else
+  echo "::warning::Could not read the access code from the device; only the refusal of requests without it was asserted"
 fi
 
 step "Approve the wireless debugging prompt, then check adb_wifi_enabled"
