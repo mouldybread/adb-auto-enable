@@ -28,6 +28,11 @@ final class AdbDiscovery {
     private static final long TOTAL_MS = 15000;
     private AdbDiscovery() {}
 
+    /**
+     * Returns the newest mDNS endpoint that accepts a TCP connection, or null if there is none.
+     * mDNS can keep announcing a port that is no longer open (#32), so a null here lets the
+     * caller fall back to the port sweep.
+     */
     static AdbEndpoint discover(Context context) {
         synchronized (DISCOVERY_LOCK) {
             Session session = new Session(context);
@@ -82,8 +87,17 @@ final class AdbDiscovery {
                 }
             }
             if (Thread.currentThread().isInterrupted()) return null;
-            return session.result();
+            return chooseReachable(session);
         }
+    }
+
+    private static AdbEndpoint chooseReachable(Session session) {
+        List<AdbEndpoint> candidates = session.candidates();
+        AdbEndpoint chosen = EndpointSelector.select(candidates, new TcpProbe());
+        session.log("candidate check; candidates=" + candidates + "; chosen=" + chosen
+                + (chosen == null && !candidates.isEmpty()
+                        ? "; none accepted a connection, caller falls back to the port sweep" : ""));
+        return chosen;
     }
 
     private static String safe(String text) {
