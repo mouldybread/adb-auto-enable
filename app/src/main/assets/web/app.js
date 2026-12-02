@@ -19,6 +19,25 @@
             textEl.textContent = text;
         }
         
+        // What the "Last known port" box says. A port that answers always wins; otherwise the
+        // boot state explains why there is none, and a known port that stopped answering keeps
+        // its number.
+        function lastKnownPortText(data) {
+            if (data.currentPort > 0) {
+                return String(data.currentPort);
+            }
+            if (data.portState === 'discovering') {
+                return 'Discovery in progress';
+            }
+            if (data.lastKnownPort > 0) {
+                return data.lastKnownPort + ' (not responding)';
+            }
+            if (data.portState === 'failed') {
+                return 'Not found';
+            }
+            return 'Not discovered yet';
+        }
+        
         function refreshStatus() {
             fetch('/api/status')
                 .then(r => r.json())
@@ -37,7 +56,7 @@
                             '<span class="status bad">✗ Not available</span>';
                     }
                     document.getElementById('last-status').textContent = data.lastStatus;
-                    document.getElementById('current-port').textContent = (data.currentPort === -1) ? 'NONE' : data.currentPort;
+                    document.getElementById('current-port').textContent = lastKnownPortText(data);
                     
                     const portInput = document.getElementById('target-port-input');
                     if (document.activeElement !== portInput) {
