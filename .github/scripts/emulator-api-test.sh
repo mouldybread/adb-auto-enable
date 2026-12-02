@@ -341,8 +341,11 @@ python3 - "$WORK/b" << 'PY' && pass "status has the documented fields and types"
 import json, sys
 d = json.load(open(sys.argv[1]))
 want = {"lastStatus": str, "currentPort": int, "isPaired": bool, "adb5555Available": bool,
-        "targetPort": int, "webServerEnabled": bool, "switchPortEnabled": bool}
+        "targetPort": int, "webServerEnabled": bool, "switchPortEnabled": bool,
+        "portState": str, "lastKnownPort": int}
 assert all(isinstance(d.get(k), t) and not (t is int and isinstance(d[k], bool)) for k, t in want.items()), d
+assert d["portState"] in ("unknown", "discovering", "discovered", "switched", "failed"), d
+assert d["lastKnownPort"] == -1 or 1 <= d["lastKnownPort"] <= 65535, d
 PY
 
 for spec in "GET /api/switch" "GET /api/test" "GET /api/reset" "GET /api/port" "GET /api/pair" "GET /api/switchport" "GET /api/webserver" \
