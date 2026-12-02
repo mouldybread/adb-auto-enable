@@ -29,7 +29,7 @@ Android 14 introduces enhanced ADB security which disables and randomises the po
 
 - Android 14+ (tested on Chromecast with Google TV and modern Android builds)
 - A Wi-Fi connection: It may be possible to use an unrouted routed wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
-- WRITE_SECURE_SETTINGS: The app needs this permission and grants it to itself. Some OEM builds block this, so the grant fails or doesn't persist. See issue [#25](https://github.com/mouldybread/adb-auto-enable/issues/25).
+- WRITE_SECURE_SETTINGS: The app asks for this permission itself after pairing. Some OEM builds block the request, so it fails or doesn't persist. Without it the app can still set up ADB at boot if wireless debugging is already on. See [Secure Settings Permission](#secure-settings-permission) and issue [#25](https://github.com/mouldybread/adb-auto-enable/issues/25).
 - Users must approve Android's "allow wireless debugging on this network" prompt once, with "Always allow on this network". Without it, the boot-time enable is reverted.
   
 ### 1. Installation
@@ -64,6 +64,34 @@ adb install app/build/outputs/apk/release/app-release.apk
 ```bash
 adb connect your-device-ip:5555
 ```
+
+## Secure Settings Permission
+
+The app uses Android's Secure Settings permission (`WRITE_SECURE_SETTINGS`) to turn Wireless Debugging on at boot and to stop Android from expiring its ADB authorization. After pairing, the app asks for the permission itself, through its own local ADB connection.
+
+Some device makers refuse that request unless an extra developer-security control is allowed first. On Xiaomi/HyperOS, for example, **Settings → Developer options → USB debugging (Security settings)** may have to be on before the grant is accepted. That is Xiaomi's label, not a universal Android setting: other devices use a different name or a different control, such as a permission-monitoring, enterprise-security or device-management setting.
+
+### What the app does without it
+
+| Situation | What happens at boot |
+|---|---|
+| Permission granted | Wireless Debugging is turned on as usual |
+| Permission missing, Wireless Debugging already on | The app skips turning it on and carries on with port discovery and the port switch |
+| Permission missing, Wireless Debugging off | The app stops at once, without retries. **Last Boot Status** reads `Failed - Secure Settings permission unavailable and wireless debugging is off` |
+
+Without the permission the app cannot turn Wireless Debugging on for you, and it cannot keep Android from revoking its authorization.
+
+### Asking again
+
+Once the device is paired and the permission is missing, the web interface shows a **Secure Settings Permission** card with the Wireless Debugging state and a **Request Permission Again** button. After allowing the control your device needs, press it. The page reports the real result: granted, refused by the device, not paired, or Wireless Debugging port not found. From a script, use `POST /api/permission` (see [API.md](API.md)).
+
+You can also request the permission from a trusted computer while the device is connected over USB debugging:
+
+```bash
+adb shell pm grant com.tpn.adbautoenable android.permission.WRITE_SECURE_SETTINGS
+```
+
+If the device rejects that command too, the restriction is enforced by the system and the app cannot get around it without root or system-level integration.
 
 ## Port Switching (Optional)
 
@@ -159,6 +187,8 @@ Look for:
 - `"Waiting for WiFi connection..."`
 - `"Successfully configured ADB on port 5555!"`
 
+Without the Secure Settings permission, step 0 is skipped and the log says so instead (see [Secure Settings Permission](#secure-settings-permission)).
+
 ### Port 5555 Unreachable After the Device Sleeps
 
 If `adb connect your-device-ip:5555` works after a reboot but fails after the device has been asleep or in standby for a few hours, the device is most likely powering down its network stack. The app only configures ADB at boot, it does not change the device's power policy.
@@ -191,9 +221,9 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 ##  How It Works
 
 1. **One-Time Pairing**: App pairs with itself via localhost, storing authentication keys.
-2. **Auto-Grant Permission**: After pairing, the app automatically grants itself `WRITE_SECURE_SETTINGS` permission via local ADB.
+2. **Permission Request**: After pairing, the app asks for `WRITE_SECURE_SETTINGS` through local ADB. Whether the device grants it is shown in the web interface (see [Secure Settings Permission](#secure-settings-permission)).
 3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
-4. **Early Setting Enforcement**: Writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays.
+4. **Early Setting Enforcement**: With the permission, writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays. Without it, this step is skipped.
 5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
 6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for an mDNS lookup that only feeds the **Last known port** box.
 7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
@@ -232,11 +262,13 @@ Start AdbConfigService Foreground Service (Immediate)
   ↓
 Start Web Server (port 9093)
   ↓
-Step 0: Write adb_wifi_enabled = 1 immediately
+Step 0: Write adb_wifi_enabled = 1 immediately (only with the Secure Settings permission)
   ↓
 Step 1: Wait for WiFi connection (up to 60s)
   ↓
 Step 2: Wait for system stabilization (30s)
+  ↓
+No permission and Wireless Debugging off? Stop with a clear status, no retries
   ↓
 Port switching off? Confirm Wireless Debugging stayed enabled, look up its port for display, then stop
   ↓
