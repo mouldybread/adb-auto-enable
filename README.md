@@ -158,6 +158,10 @@ Good to know:
 - The server uses plain HTTP, so someone who can watch your network can read the code. Use it on a network you trust.
 - To keep the web server off, turn off **Enable Web Interface on Boot** on the app's main screen.
 
+### Light and dark theme
+
+The web interface follows your browser's light or dark setting. The button at the top right of the page switches between **Auto** (follow the browser), **Light** and **Dark**. The browser remembers the choice for this address, and it applies to the login page too. The choice is stored in the browser only, not on the device.
+
 ### Upgrading from a version without the access code
 
 1. Open the app once and note the access code on its main screen.

@@ -52,9 +52,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- DayNight: light by day, dark in the system's night mode. Without a theme the platform
+             gives an app that targets API 24 or higher the light DeviceDefault theme. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
