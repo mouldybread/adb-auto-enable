@@ -3,15 +3,22 @@ plugins {
 }
 
 // Versioning: versionName is the single source of truth and versionCode is derived from it
-// as major*10000 + minor*100 + patch (minor and patch must be <= 99).
+// as major*1000000 + minor*10000 + patch*100 + build (minor and patch must be <= 99).
 //   CI/tag build : -PCI_VERSION_NAME=0.3.5  (passed by build-release.yml from the git tag)
 //   CI/dispatch  : -PCI_VERSION_NAME=0.3.5-1-ga07866c (git describe; never published)
 //   Local build  : derived from `git describe --tags --match v[0-9]*`, so it matches CI
 //   No git/tags  : 0.0.0-dev (versionCode 1)
-// A -suffix does not change the versionCode, which comes from the leading MAJOR.MINOR[.PATCH].
+// build is the number of commits since the tag, read from a git describe name such as
+// 0.3.5-12-gabc1234 and capped at 99. It is 0 for a tag build and for any other suffix, such as
+// 0.0.0-ci-abc1234. A release is therefore the lowest code of its patch level, every untagged
+// build on top of it has a higher code and installs over it, and the next patch release (+100)
+// is higher than all of them. Past 99 commits since the tag, build stays at 99.
+// Codes only go up: a release made with the old scheme (major*10000 + minor*100 + patch) has a
+// lower code than the same version under this one, so existing installs update normally.
 // Tag builds can never carry a suffix: build-release.yml rejects suffixed tags.
 val semverRegex = Regex("^v?([0-9]+)[.]([0-9]+)(?:[.]([0-9]+))?")
 val strictVersionRegex = Regex("^[0-9]+[.][0-9]+([.][0-9]+)?(-[0-9A-Za-z.-]+)?$")
+val describeBuildRegex = Regex("^[0-9]+[.][0-9]+(?:[.][0-9]+)?-([0-9]+)-g[0-9a-f]+$")
 
 fun gitDescribe(): String? = try {
     providers.exec {
@@ -41,7 +48,9 @@ val resolvedVersionCode: Int = run {
     if (minor > 99 || patch > 99) {
         throw GradleException("minor and patch must be <= 99 for versionCode scheme: " + resolvedVersionName)
     }
-    (major * 10000 + minor * 100 + patch).coerceAtLeast(1)
+    val build = describeBuildRegex.find(resolvedVersionName)
+        ?.groupValues?.get(1)?.toIntOrNull()?.coerceAtMost(99) ?: 0
+    (major * 1000000 + minor * 10000 + patch * 100 + build).coerceAtLeast(1)
 }
 
 android {
