@@ -1,6 +1,6 @@
 # HTTP API
 
-> **Work in progress.** This file reflects the API after the access code was added in the `feature/api-auth-hardening` PR. Further hardening (Origin and Host checks, security headers, request limits) is still to come, and this file will be rewritten when it lands.
+> **Work in progress.** This file reflects the API after the access code and the first hardening checks were added in the `feature/api-auth-hardening` PR. It will be rewritten when that work is finished.
 
 The web server listens on port `9093` on the device. Every endpoint is also used by the built-in web UI.
 
@@ -32,17 +32,31 @@ Browsers without a session see a login page instead of the web UI.
 
 Rate limits: after 5 wrong codes from one address, that address is locked out for 1 minute, then 2 minutes, doubling up to 1 hour. Separately, 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears. Requests that use a valid session cookie are not affected. Lockout counters are kept in memory and reset when the web server restarts.
 
+## Request checks
+
+These checks run before the access code is looked at.
+
+| Check | Result |
+|---|---|
+| The `Host` header must be the device's current IP address, `127.0.0.1`, `localhost` or `[::1]`, with port `9093`. Other hostnames are refused, including DNS names that point at the device | `403` |
+| A `POST` whose `Origin` header (or `Referer`, when there is no `Origin`) is not this server is refused. Requests with neither header, such as `curl`, are not affected | `403` |
+| Request bodies larger than 1024 bytes are refused | `413` |
+| `OPTIONS` requests, and any method other than `GET`/`HEAD` outside `/api/` | `405` |
+
+Consequences for scripts: use the device's IP address in the URL, not a hostname. A reverse proxy or a hostname in front of the device is refused. If the device's IP changes, use the new one.
+
+Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that forbids framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`. No CORS headers are sent, so other websites cannot read API responses.
+
 ## Current limitations
 
 - The code and cookie travel over plain HTTP, so someone who can watch the network can read them.
-- `error` messages may still contain raw exception text.
 
 ## Methods and errors
 
 - Each endpoint accepts exactly one method. Any other method returns `405` with an `Allow` header and a JSON `error`.
 - An unknown path under `/api/` returns `404` with a JSON `error`, once the request is authenticated.
 - Every string value in a response is JSON-escaped.
-- Success: `{"success":true,"message":"..."}`. Failure: `{"error":"..."}`, with status 400 for bad input and 500 for server errors. `/api/switch` also returns `{"success":false,"message":"..."}` with status 200 when port switching is turned off.
+- Success: `{"success":true,"message":"..."}`. Failure: `{"error":"..."}`, with status 400 for bad input and 500 for server errors. A 500 never contains exception details; they are only written to the device log. `/api/switch` also returns `{"success":false,"message":"..."}` with status 200 when port switching is turned off.
 
 Change from earlier versions: `/api/switch` and `/api/test` used to accept `GET` and now require `POST`. `/api/webserver` used to treat a missing `enabled` field as `true` and now returns 400.
 
@@ -74,7 +88,7 @@ Returns the current state.
 
 Pairs the app with the device's own Wireless Debugging.
 
-Form fields: `port` (the pairing port) and `code` (the pairing code shown by Android, not the access code). Returns 400 if either is missing or the port is not a number, and 500 if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`. The pairing code is not written to the log.
+Form fields: `port` (the pairing port, 1 to 65535) and `code` (the 6-digit pairing code shown by Android, not the access code; spaces are ignored). Returns 400 if either is missing or invalid, 429 if another pairing attempt was made in the last 3 seconds, and 500 if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`. The pairing code is not written to the log.
 
 ### `POST /api/reset`
 
@@ -114,4 +128,4 @@ Stores the web server setting. Form field `enabled`, which must be exactly `true
 
 ## Static content
 
-`/style.css`, `/login.js` and `/session.js` are served without the code. `GET /` returns the web UI when authenticated and the login page otherwise. `/app.js` needs authentication. Any other path outside `/api/` behaves like `GET /`.
+`/style.css`, `/login.js` and `/session.js` are served without the code. `GET /` returns the web UI when authenticated and the login page otherwise. `/app.js` needs authentication. Any other `GET` path outside `/api/` behaves like `GET /`.

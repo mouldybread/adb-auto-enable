@@ -13,6 +13,8 @@ import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,22 +28,21 @@ public class WebServer extends NanoHTTPD {
 
     private static final String COOKIE_NAME = "adb_session";
     private static final long SESSION_MAX_AGE_SECONDS = 365L * 24 * 60 * 60;
+    private static final long PAIR_COOLDOWN_MS = 3000;
 
-    private static final Response.IStatus TOO_MANY_REQUESTS = new Response.IStatus() {
-        @Override
-        public int getRequestStatus() {
-            return 429;
-        }
+    private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; "
+            + "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            + "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+            + "base-uri 'none'; form-action 'self'; object-src 'none'";
 
-        @Override
-        public String getDescription() {
-            return "429 Too Many Requests";
-        }
-    };
+    private static final Response.IStatus TOO_MANY_REQUESTS = customStatus(429, "Too Many Requests");
+    private static final Response.IStatus PAYLOAD_TOO_LARGE = customStatus(413, "Payload Too Large");
 
     private final Context context;
     private final AdbHelper adbHelper;
     private final AccessControl access;
+    private final Object pairLock = new Object();
+    private long lastPairAttemptMs;
 
     public WebServer(Context context, int port) {
         super(port);
@@ -51,14 +52,79 @@ public class WebServer extends NanoHTTPD {
         this.access.getOrCreateCode();
     }
 
+    private static Response.IStatus customStatus(final int code, final String description) {
+        return new Response.IStatus() {
+            @Override
+            public int getRequestStatus() {
+                return code;
+            }
+
+            @Override
+            public String getDescription() {
+                return code + " " + description;
+            }
+        };
+    }
+
     private SharedPreferences getPrefs() {
         return NetworkUtils.getDeviceProtectedPrefs(context, PREFS_NAME);
     }
 
     @Override
     public Response serve(IHTTPSession session) {
+        Response response = route(session);
+        addSecurityHeaders(response);
+        return response;
+    }
+
+    private static void addSecurityHeaders(Response response) {
+        response.addHeader("X-Frame-Options", "DENY");
+        response.addHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+        response.addHeader("X-Content-Type-Options", "nosniff");
+        response.addHeader("Referrer-Policy", "no-referrer");
+        response.addHeader("Cache-Control", "no-store");
+        response.addHeader("Cross-Origin-Resource-Policy", "same-origin");
+    }
+
+    private List<String> allowedHostnames() {
+        List<String> names = new ArrayList<>(Arrays.asList("127.0.0.1", "localhost", "[::1]"));
+        names.add(getDeviceIP());
+        return names;
+    }
+
+    private Response rejected(Response.IStatus status, String message) {
+        Response response = jsonResponse(status, ApiJson.error(message));
+        // The request body may be unread, so do not reuse the connection.
+        response.closeConnection(true);
+        return response;
+    }
+
+    private Response route(IHTTPSession session) {
         String uri = session.getUri();
         Method method = session.getMethod();
+        Map<String, String> headers = session.getHeaders();
+        String host = headers.get("host");
+
+        // DNS rebinding: only the device's own IP and loopback are valid names for this server.
+        if (!RequestGuard.isAllowedHost(host, allowedHostnames(), getListeningPort())) {
+            return rejected(Response.Status.FORBIDDEN,
+                    "Unrecognized Host header. Use the device's IP address or localhost.");
+        }
+        if (RequestGuard.isBodyTooLarge(headers.get("content-length"))) {
+            return rejected(PAYLOAD_TOO_LARGE, "Request body too large.");
+        }
+        if (method == Method.OPTIONS) {
+            return methodNotAllowed("GET, HEAD, POST");
+        }
+        // CSRF: a state-changing request must come from this server's own pages (or have no
+        // browser headers at all, in which case it still needs the access code).
+        if (method != Method.GET && method != Method.HEAD
+                && !RequestGuard.isSameOrigin(headers.get("origin"), headers.get("referer"), host)) {
+            return rejected(Response.Status.FORBIDDEN, "Cross-origin request refused.");
+        }
+        if (!uri.startsWith("/api/") && method != Method.GET && method != Method.HEAD) {
+            return methodNotAllowed("GET, HEAD");
+        }
 
         // Reachable without the access code: the login endpoint and the files the login page needs.
         if (uri.equals("/api/login")) {
@@ -124,6 +190,13 @@ public class WebServer extends NanoHTTPD {
                 ApiJson.error("Method not allowed. Use " + allowed + "."));
         response.addHeader("Allow", allowed);
         return response;
+    }
+
+    /** Logs the details on the device and returns a message that does not leak them. */
+    private Response internalError(String what, Exception e) {
+        Log.e(TAG, "Web API: " + what, e);
+        return jsonResponse(Response.Status.INTERNAL_ERROR,
+                ApiJson.error("Internal error. Check the logs on the device."));
     }
 
     private static String firstParam(Map<String, List<String>> params, String name) {
@@ -204,8 +277,7 @@ public class WebServer extends NanoHTTPD {
             response.addHeader("Set-Cookie", sessionCookie(token, SESSION_MAX_AGE_SECONDS));
             return response;
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Login error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Login error", e);
         }
     }
 
@@ -251,8 +323,7 @@ public class WebServer extends NanoHTTPD {
             return jsonResponse(Response.Status.OK,
                     ApiJson.success("Web server " + (enable ? "enabled" : "disabled (will stop shortly)")));
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Toggle web server error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Toggle web server error", e);
         }
     }
 
@@ -274,8 +345,7 @@ public class WebServer extends NanoHTTPD {
                     "{\"success\":true,\"switchPortEnabled\":" + enable + ",\"message\":"
                             + ApiJson.quote("Port switching " + (enable ? "enabled" : "disabled")) + "}");
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Toggle port switching error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Toggle port switching error", e);
         }
     }
 
@@ -286,15 +356,35 @@ public class WebServer extends NanoHTTPD {
             Map<String, List<String>> params = session.getParameters();
 
             String portStr = firstParam(params, "port");
-            String code = firstParam(params, "code");
+            String rawCode = firstParam(params, "code");
 
             Log.i(TAG, "Web API: Received pairing request - port: " + portStr);
 
-            if (portStr == null || code == null || portStr.isEmpty() || code.isEmpty()) {
+            if (portStr == null || rawCode == null || portStr.isEmpty() || rawCode.isEmpty()) {
                 return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Port and code required"));
             }
 
-            int port = Integer.parseInt(portStr);
+            String code = rawCode.replaceAll("\\s", "");
+            if (!code.matches("[0-9]{6}")) {
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Pairing code must be 6 digits"));
+            }
+
+            int port = Integer.parseInt(portStr.trim());
+            if (port < 1 || port > 65535) {
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port range (1-65535)"));
+            }
+
+            synchronized (pairLock) {
+                long now = System.currentTimeMillis();
+                if (now - lastPairAttemptMs < PAIR_COOLDOWN_MS) {
+                    Response response = jsonResponse(TOO_MANY_REQUESTS,
+                            ApiJson.error("Wait a few seconds before trying to pair again."));
+                    response.addHeader("Retry-After", "3");
+                    return response;
+                }
+                lastPairAttemptMs = now;
+            }
+
             Log.i(TAG, "Web API: Pairing on port " + port);
 
             boolean success = adbHelper.pair("127.0.0.1", port, code);
@@ -360,8 +450,7 @@ public class WebServer extends NanoHTTPD {
         } catch (NumberFormatException e) {
             return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port number"));
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Pairing error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Pairing error", e);
         }
     }
 
@@ -409,8 +498,7 @@ public class WebServer extends NanoHTTPD {
         } catch (NumberFormatException e) {
             return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port number"));
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Set port error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Set port error", e);
         }
     }
 
@@ -438,9 +526,7 @@ public class WebServer extends NanoHTTPD {
 
             return jsonResponse(Response.Status.OK, "{\"logs\":" + ApiJson.quote(logsText) + "}");
         } catch (Exception e) {
-            Log.e(TAG, "Failed to read logs", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR,
-                    ApiJson.error("Failed to read logs: " + e.getMessage()));
+            return internalError("Failed to read logs", e);
         } finally {
             if (process != null) {
                 process.destroy();
@@ -473,8 +559,7 @@ public class WebServer extends NanoHTTPD {
             return jsonResponse(Response.Status.OK, ApiJson.success("Pairing reset successful. Please pair again."));
 
         } catch (Exception e) {
-            Log.e(TAG, "Web API: Reset error", e);
-            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+            return internalError("Reset error", e);
         }
     }
 
