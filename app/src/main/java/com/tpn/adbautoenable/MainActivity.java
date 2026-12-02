@@ -17,14 +17,33 @@ public class MainActivity extends Activity {
 
     private static final int WEB_PORT = 9093;
     private static final String PREFS_NAME = "ADBAutoEnablePrefs";
+    private static final String KEY_WEB_SERVER_ENABLED = "web_server_enabled";
+    private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
+
+    private SharedPreferences prefs;
+    private Switch webServerSwitch;
+    private Switch switchPortSwitch;
+
+    // True while the switches are set from the stored values, so that does not count as a tap.
+    private boolean updatingSwitches;
+
+    // Kept in a field because SharedPreferences holds its listeners weakly. The web interface
+    // changes these two settings from the web server thread, so the switches follow them here.
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
+            (changedPrefs, key) -> {
+                if (key == null || KEY_WEB_SERVER_ENABLED.equals(key)
+                        || KEY_SWITCH_PORT_ENABLED.equals(key)) {
+                    showStoredSettings();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         // Read web server preference
-        SharedPreferences prefs = NetworkUtils.getDeviceProtectedPrefs(this, PREFS_NAME);
-        boolean webServerEnabled = prefs.getBoolean("web_server_enabled", true);
+        prefs = NetworkUtils.getDeviceProtectedPrefs(this, PREFS_NAME);
+        boolean webServerEnabled = prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true);
 
         // Start or stop the foreground service to manage web server state based on user preference
         if (webServerEnabled) {
@@ -77,14 +96,18 @@ public class MainActivity extends Activity {
         codeRow.addView(newCodeButton, buttonParams);
 
         // Native On-Device Toggle Switch for Web Server
-        Switch webServerSwitch = new Switch(this);
+        webServerSwitch = new Switch(this);
         webServerSwitch.setTextSize(16);
         webServerSwitch.setText("\nEnable Web Interface on Boot");
         webServerSwitch.setChecked(webServerEnabled);
         webServerSwitch.setPadding(0, 30, 0, 10);
 
         webServerSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.edit().putBoolean("web_server_enabled", isChecked).apply();
+            // Set from the stored value after a change made elsewhere: nothing to start or stop.
+            if (updatingSwitches) {
+                return;
+            }
+            prefs.edit().putBoolean(KEY_WEB_SERVER_ENABLED, isChecked).apply();
 
             if (isChecked) {
                 Intent serviceIntent = new Intent(this, AdbConfigService.class);
@@ -96,14 +119,18 @@ public class MainActivity extends Activity {
         });
 
         // Native On-Device Toggle Switch for the legacy ADB port switch (#33)
-        Switch switchPortSwitch = new Switch(this);
+        switchPortSwitch = new Switch(this);
         switchPortSwitch.setTextSize(16);
         switchPortSwitch.setText("\nSwitch ADB to legacy TCP port on boot");
-        switchPortSwitch.setChecked(prefs.getBoolean("switch_port_enabled", true));
+        switchPortSwitch.setChecked(prefs.getBoolean(KEY_SWITCH_PORT_ENABLED, true));
         switchPortSwitch.setPadding(0, 30, 0, 10);
 
-        switchPortSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
-                prefs.edit().putBoolean("switch_port_enabled", isChecked).apply());
+        switchPortSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) {
+                return;
+            }
+            prefs.edit().putBoolean(KEY_SWITCH_PORT_ENABLED, isChecked).apply();
+        });
 
         TextView instructionText = new TextView(this);
         instructionText.setText("\nOpen this URL in your browser and enter the access code to configure pairing, target ports, and manage the app.\n\nGenerating a new code logs out every browser and script that used the old one.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
@@ -120,6 +147,31 @@ public class MainActivity extends Activity {
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(layout);
         setContentView(scrollView);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener);
+        // The settings may have changed while the screen was stopped.
+        showStoredSettings();
+    }
+
+    @Override
+    protected void onStop() {
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+        super.onStop();
+    }
+
+    /** Sets both switches from the stored values without running their tap handlers. */
+    private void showStoredSettings() {
+        updatingSwitches = true;
+        try {
+            webServerSwitch.setChecked(prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true));
+            switchPortSwitch.setChecked(prefs.getBoolean(KEY_SWITCH_PORT_ENABLED, true));
+        } finally {
+            updatingSwitches = false;
+        }
     }
 
     private static String formatCode(String code) {
