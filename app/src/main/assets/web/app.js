@@ -124,7 +124,7 @@
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
-                    return fetch('/api/switch');
+                    return fetch('/api/switch', {method: 'POST'});
                 } else {
                     throw new Error(data.error || 'Failed to update port');
                 }
@@ -347,7 +347,7 @@
             const infoDiv = document.getElementById('switch-info');
             showActivity('Switching ADB target port...');
             
-            fetch('/api/switch')
+            fetch('/api/switch', {method: 'POST'})
                 .then(r => r.json())
                 .then(data => {
                     infoDiv.textContent = data.message;
@@ -372,7 +372,7 @@
             const infoDiv = document.getElementById('test-info');
             showActivity('Running boot configuration test...');
             
-            fetch('/api/test')
+            fetch('/api/test', {method: 'POST'})
                 .then(r => r.json())
                 .then(data => {
                     infoDiv.textContent = data.message;

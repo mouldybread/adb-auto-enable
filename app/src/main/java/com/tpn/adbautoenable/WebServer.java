@@ -42,24 +42,8 @@ public class WebServer extends NanoHTTPD {
         String uri = session.getUri();
         Method method = session.getMethod();
 
-        if (uri.equals("/api/pair") && method == Method.POST) {
-            return handlePairing(session);
-        } else if (uri.equals("/api/status")) {
-            return handleStatus();
-        } else if (uri.equals("/api/test")) {
-            return handleTest();
-        } else if (uri.equals("/api/switch")) {
-            return handleSwitch();
-        } else if (uri.equals("/api/port") && method == Method.POST) {
-            return handleSetPort(session);
-        } else if (uri.equals("/api/logs")) {
-            return handleLogs();
-        } else if (uri.equals("/api/reset") && method == Method.POST) {
-            return handleReset();
-        } else if (uri.equals("/api/webserver") && method == Method.POST) {
-            return handleToggleWebServer(session);
-        } else if (uri.equals("/api/switchport") && method == Method.POST) {
-            return handleToggleSwitchPort(session);
+        if (uri.startsWith("/api/")) {
+            return serveApi(uri, method, session);
         } else if (uri.equals("/style.css")) {
             return serveAsset("web/style.css", "text/css; charset=utf-8");
         } else if (uri.equals("/app.js")) {
@@ -69,13 +53,57 @@ public class WebServer extends NanoHTTPD {
         }
     }
 
+    private Response serveApi(String uri, Method method, IHTTPSession session) {
+        switch (uri) {
+            case "/api/status":
+                return method == Method.GET ? handleStatus() : methodNotAllowed("GET");
+            case "/api/logs":
+                return method == Method.GET ? handleLogs() : methodNotAllowed("GET");
+            case "/api/test":
+                return method == Method.POST ? handleTest() : methodNotAllowed("POST");
+            case "/api/switch":
+                return method == Method.POST ? handleSwitch() : methodNotAllowed("POST");
+            case "/api/pair":
+                return method == Method.POST ? handlePairing(session) : methodNotAllowed("POST");
+            case "/api/port":
+                return method == Method.POST ? handleSetPort(session) : methodNotAllowed("POST");
+            case "/api/reset":
+                return method == Method.POST ? handleReset() : methodNotAllowed("POST");
+            case "/api/webserver":
+                return method == Method.POST ? handleToggleWebServer(session) : methodNotAllowed("POST");
+            case "/api/switchport":
+                return method == Method.POST ? handleToggleSwitchPort(session) : methodNotAllowed("POST");
+            default:
+                return jsonResponse(Response.Status.NOT_FOUND, ApiJson.error("Unknown endpoint: " + uri));
+        }
+    }
+
+    private Response jsonResponse(Response.Status status, String json) {
+        return newFixedLengthResponse(status, "application/json", json);
+    }
+
+    private Response methodNotAllowed(String allowed) {
+        Response response = jsonResponse(Response.Status.METHOD_NOT_ALLOWED,
+                ApiJson.error("Method not allowed. Use " + allowed + "."));
+        response.addHeader("Allow", allowed);
+        return response;
+    }
+
+    private static String firstParam(Map<String, List<String>> params, String name) {
+        List<String> values = params.get(name);
+        return (values != null && !values.isEmpty()) ? values.get(0) : null;
+    }
+
     private Response handleToggleWebServer(IHTTPSession session) {
         try {
             Map<String, String> files = new HashMap<>();
             session.parseBody(files);
-            Map<String, List<String>> params = session.getParameters();
-            List<String> enabledList = params.get("enabled");
-            String enabledStr = (enabledList != null && !enabledList.isEmpty()) ? enabledList.get(0) : "true";
+            String enabledStr = firstParam(session.getParameters(), "enabled");
+
+            if (!"true".equalsIgnoreCase(enabledStr) && !"false".equalsIgnoreCase(enabledStr)) {
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("enabled must be true or false"));
+            }
+
             boolean enable = Boolean.parseBoolean(enabledStr);
 
             SharedPreferences prefs = getPrefs();
@@ -87,9 +115,6 @@ public class WebServer extends NanoHTTPD {
                 new Thread(() -> {
                     try {
                         Thread.sleep(500);
-                        if (context instanceof AdbConfigService) {
-                            // Or stop self/server directly if reference is held
-                        }
                         stop();
                         Log.i(TAG, "WebServer stopped via API request");
                     } catch (Exception e) {
@@ -98,12 +123,11 @@ public class WebServer extends NanoHTTPD {
                 }).start();
             }
 
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"success\":true,\"message\":\"Web server " + (enable ? "enabled" : "disabled (will stop shortly)") + "\"}");
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.success("Web server " + (enable ? "enabled" : "disabled (will stop shortly)")));
         } catch (Exception e) {
             Log.e(TAG, "Web API: Toggle web server error", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"" + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
         }
     }
 
@@ -111,26 +135,22 @@ public class WebServer extends NanoHTTPD {
         try {
             Map<String, String> files = new HashMap<>();
             session.parseBody(files);
-            Map<String, List<String>> params = session.getParameters();
-            List<String> enabledList = params.get("enabled");
-            String enabledStr = (enabledList != null && !enabledList.isEmpty()) ? enabledList.get(0) : null;
+            String enabledStr = firstParam(session.getParameters(), "enabled");
 
             if (!"true".equalsIgnoreCase(enabledStr) && !"false".equalsIgnoreCase(enabledStr)) {
-                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                        "{\"error\":\"enabled must be true or false\"}");
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("enabled must be true or false"));
             }
 
             boolean enable = Boolean.parseBoolean(enabledStr);
             getPrefs().edit().putBoolean(KEY_SWITCH_PORT_ENABLED, enable).apply();
             Log.i(TAG, "Web API: Port switching set to " + enable);
 
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"success\":true,\"switchPortEnabled\":" + enable + ",\"message\":\"Port switching "
-                            + (enable ? "enabled" : "disabled") + "\"}");
+            return jsonResponse(Response.Status.OK,
+                    "{\"success\":true,\"switchPortEnabled\":" + enable + ",\"message\":"
+                            + ApiJson.quote("Port switching " + (enable ? "enabled" : "disabled")) + "}");
         } catch (Exception e) {
             Log.e(TAG, "Web API: Toggle port switching error", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"" + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
         }
     }
 
@@ -140,21 +160,17 @@ public class WebServer extends NanoHTTPD {
             session.parseBody(files);
             Map<String, List<String>> params = session.getParameters();
 
-            List<String> portList = params.get("port");
-            List<String> codeList = params.get("code");
+            String portStr = firstParam(params, "port");
+            String code = firstParam(params, "code");
 
-            String portStr = (portList != null && !portList.isEmpty()) ? portList.get(0) : null;
-            String code = (codeList != null && !codeList.isEmpty()) ? codeList.get(0) : null;
-
-            Log.i(TAG, "Web API: Received pairing request - port: " + portStr + ", code: " + code);
+            Log.i(TAG, "Web API: Received pairing request - port: " + portStr);
 
             if (portStr == null || code == null || portStr.isEmpty() || code.isEmpty()) {
-                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                        "{\"error\":\"Port and code required\"}");
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Port and code required"));
             }
 
             int port = Integer.parseInt(portStr);
-            Log.i(TAG, "Web API: Pairing on port " + port + " with code " + code);
+            Log.i(TAG, "Web API: Pairing on port " + port);
 
             boolean success = adbHelper.pair("127.0.0.1", port, code);
 
@@ -209,20 +225,18 @@ public class WebServer extends NanoHTTPD {
                     }
                 }).start();
 
-                return newFixedLengthResponse(Response.Status.OK, "application/json",
-                        "{\"success\":true,\"message\":\"Pairing successful! Attempting to self-grant permissions...\"}");
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.success("Pairing successful! Attempting to self-grant permissions..."));
             } else {
-                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                        "{\"error\":\"Pairing failed. Make sure wireless debugging is enabled and code is correct.\"}");
+                return jsonResponse(Response.Status.INTERNAL_ERROR,
+                        ApiJson.error("Pairing failed. Make sure wireless debugging is enabled and code is correct."));
             }
 
         } catch (NumberFormatException e) {
-            return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                    "{\"error\":\"Invalid port number\"}");
+            return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port number"));
         } catch (Exception e) {
             Log.e(TAG, "Web API: Pairing error", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"" + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
         }
     }
 
@@ -239,45 +253,39 @@ public class WebServer extends NanoHTTPD {
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":\"%s\",\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b}",
-                lastStatus, currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled
+                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b}",
+                ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled
         );
         Log.d(TAG, "handleStatus() completed");
-        return newFixedLengthResponse(Response.Status.OK, "application/json", json);
+        return jsonResponse(Response.Status.OK, json);
     }
 
     private Response handleSetPort(IHTTPSession session) {
         try {
             Map<String, String> files = new HashMap<>();
             session.parseBody(files);
-            Map<String, List<String>> params = session.getParameters();
-            List<String> portList = params.get("port");
-            String portStr = (portList != null && !portList.isEmpty()) ? portList.get(0) : null;
+            String portStr = firstParam(session.getParameters(), "port");
 
             if (portStr == null || portStr.isEmpty()) {
-                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                        "{\"error\":\"Port required\"}");
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Port required"));
             }
 
             int port = Integer.parseInt(portStr);
             if (port < 1 || port > 65535) {
-                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                        "{\"error\":\"Invalid port range (1-65535)\"}");
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port range (1-65535)"));
             }
 
             SharedPreferences prefs = getPrefs();
             prefs.edit().putInt(KEY_TARGET_PORT, port).apply();
             Log.i(TAG, "Web API: Target port updated to " + port);
 
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"success\":true,\"message\":\"Target port updated successfully to " + port + "\"}");
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.success("Target port updated successfully to " + port));
         } catch (NumberFormatException e) {
-            return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                    "{\"error\":\"Invalid port number\"}");
+            return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port number"));
         } catch (Exception e) {
             Log.e(TAG, "Web API: Set port error", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"" + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
         }
     }
 
@@ -303,18 +311,11 @@ public class WebServer extends NanoHTTPD {
                 logsText = "No logs found for ADBAutoEnable";
             }
 
-            logsText = logsText.replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\r", "\\r")
-                    .replace("\t", "\\t");
-
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"logs\":\"" + logsText + "\"}");
+            return jsonResponse(Response.Status.OK, "{\"logs\":" + ApiJson.quote(logsText) + "}");
         } catch (Exception e) {
             Log.e(TAG, "Failed to read logs", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"Failed to read logs: " + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR,
+                    ApiJson.error("Failed to read logs: " + e.getMessage()));
         } finally {
             if (process != null) {
                 process.destroy();
@@ -344,13 +345,11 @@ public class WebServer extends NanoHTTPD {
             Log.i(TAG, "Deleted adb_cert: " + deleted3);
 
             Log.i(TAG, "Pairing reset successful");
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"success\":true,\"message\":\"Pairing reset successful. Please pair again.\"}");
+            return jsonResponse(Response.Status.OK, ApiJson.success("Pairing reset successful. Please pair again."));
 
         } catch (Exception e) {
             Log.e(TAG, "Web API: Reset error", e);
-            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
-                    "{\"error\":\"" + e.getMessage() + "\"}");
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
         }
     }
 
@@ -409,15 +408,15 @@ public class WebServer extends NanoHTTPD {
             receiver.onReceive(context, new android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED));
         }).start();
 
-        return newFixedLengthResponse(Response.Status.OK, "application/json",
-                "{\"success\":true,\"message\":\"Boot test started. Check logs below for progress.\"}");
+        return jsonResponse(Response.Status.OK,
+                ApiJson.success("Boot test started. Check logs below for progress."));
     }
 
     private Response handleSwitch() {
         if (!isPortSwitchEnabled()) {
             Log.i(TAG, "Web API: Port switch requested but port switching is turned off");
-            return newFixedLengthResponse(Response.Status.OK, "application/json",
-                    "{\"success\":false,\"message\":\"Port switching is turned off in settings.\"}");
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.failure("Port switching is turned off in settings."));
         }
 
         new Thread(() -> {
@@ -455,8 +454,8 @@ public class WebServer extends NanoHTTPD {
 
         }).start();
 
-        return newFixedLengthResponse(Response.Status.OK, "application/json",
-                "{\"success\":true,\"message\":\"Port switch started. Check logs below for status.\"}");
+        return jsonResponse(Response.Status.OK,
+                ApiJson.success("Port switch started. Check logs below for status."));
     }
 
     private int getTargetPort() {

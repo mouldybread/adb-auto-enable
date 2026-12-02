@@ -1,19 +1,22 @@
 # HTTP API
 
-> **Baseline.** This file describes the API as it behaves on `main` today, before the authentication and hardening work in the `feature/api-auth-hardening` PR. It will be rewritten as that work lands.
+> **Work in progress.** This file reflects the API after the consistency changes in the `feature/api-auth-hardening` PR. Authentication (a 6-digit access code) and the remaining hardening are still to come, and this file will be rewritten when they land.
 
 The web server listens on port `9093` on the device. Every endpoint is also used by the built-in web UI.
 
 ## Current limitations
 
-- No authentication. Anyone who can reach port 9093 can call every endpoint.
-- Endpoints that change state (`/api/switch`, `/api/test`) accept any HTTP method, including `GET`.
-- A request to an endpoint with the wrong method does not return an error. It falls through and returns the HTML page with status 200.
-- Responses are built by string concatenation, so values containing quotes or backslashes (for example in `lastStatus` or `error`) are not escaped.
+- No authentication yet. Anyone who can reach port 9093 can call every endpoint.
+- `error` messages may still contain raw exception text.
 
-## Response shape
+## Methods and errors
 
-Success: `{"success":true,"message":"..."}`. Failure: `{"error":"..."}`, with status 400 for bad input and 500 for server errors. `/api/switch` also returns `{"success":false,"message":"..."}` with status 200 when port switching is turned off.
+- Each endpoint accepts exactly one method. Any other method returns `405` with an `Allow` header and a JSON `error`.
+- An unknown path under `/api/` returns `404` with a JSON `error`.
+- Every string value in a response is JSON-escaped.
+- Success: `{"success":true,"message":"..."}`. Failure: `{"error":"..."}`, with status 400 for bad input and 500 for server errors. `/api/switch` also returns `{"success":false,"message":"..."}` with status 200 when port switching is turned off.
+
+Change from earlier versions: `/api/switch` and `/api/test` used to accept `GET` and now require `POST`. `/api/webserver` used to treat a missing `enabled` field as `true` and now returns 400.
 
 ## Endpoints
 
@@ -35,7 +38,7 @@ Returns the current state.
 
 Pairs the app with the device's own Wireless Debugging.
 
-Form fields: `port` (the pairing port) and `code` (the pairing code). Returns 400 if either is missing or the port is not a number, and 500 if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`.
+Form fields: `port` (the pairing port) and `code` (the pairing code). Returns 400 if either is missing or the port is not a number, and 500 if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`. The pairing code is no longer written to the log.
 
 ### `POST /api/reset`
 
@@ -53,11 +56,15 @@ Turns the legacy port switch on or off. Form field `enabled`, which must be exac
 curl -X POST -d 'enabled=false' http://your-device-ip:9093/api/switchport
 ```
 
-### `GET /api/switch`
+### `POST /api/switch`
 
 Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result. When port switching is turned off it does nothing and returns `success:false`.
 
-### `GET /api/test`
+```bash
+curl -X POST http://your-device-ip:9093/api/switch
+```
+
+### `POST /api/test`
 
 Starts the boot configuration sequence in the background and returns immediately.
 
@@ -67,8 +74,8 @@ Returns `{"logs":"..."}`, the output of `logcat -d -s ADBAutoEnable:*`.
 
 ### `POST /api/webserver`
 
-Stores the web server setting. Form field `enabled`. If the field is missing it is treated as `true`, and any value other than `true` is treated as `false`. Setting it to `false` stops the server about half a second later.
+Stores the web server setting. Form field `enabled`, which must be exactly `true` or `false` (case-insensitive); anything else, including a missing field, returns 400. Setting it to `false` stops the server about half a second later.
 
 ## Static content
 
-`GET /`, `/style.css` and `/app.js` serve the web UI. Any other path returns the HTML page.
+`GET /`, `/style.css` and `/app.js` serve the web UI. Any other path outside `/api/` returns the HTML page.
