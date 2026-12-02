@@ -10,8 +10,12 @@ import java.util.Locale;
  * cross-site requests. Contains no Android code so it can be unit tested.
  */
 final class RequestGuard {
-    /** The largest request body the UI or API ever sends is a few dozen bytes. */
-    static final long MAX_BODY_BYTES = 1024;
+    /**
+     * The largest request body the UI or API ever sends is a few dozen bytes. NanoHTTPD keeps a
+     * body in memory only when it is smaller than 1024 bytes and otherwise writes it to a temp
+     * file (CVE-2022-21230), so the limit stays one byte below that.
+     */
+    static final long MAX_BODY_BYTES = 1023;
 
     private RequestGuard() {
     }

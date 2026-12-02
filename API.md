@@ -40,7 +40,7 @@ These checks run before the access code is looked at.
 |---|---|
 | The `Host` header must be the device's current IP address, `127.0.0.1`, `localhost` or `[::1]`, with port `9093`. Other hostnames are refused, including DNS names that point at the device | `403` |
 | A `POST` whose `Origin` header (or `Referer`, when there is no `Origin`) is not this server is refused. Requests with neither header, such as `curl`, are not affected | `403` |
-| Request bodies larger than 1024 bytes are refused | `413` |
+| Request bodies of 1024 bytes or more are refused | `413` |
 | `OPTIONS` requests, and any method other than `GET`/`HEAD` outside `/api/` | `405` |
 
 Consequences for scripts: use the device's IP address in the URL, not a hostname. A reverse proxy or a hostname in front of the device is refused. If the device's IP changes, use the new one.

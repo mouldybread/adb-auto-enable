@@ -77,11 +77,11 @@ public class RequestGuardTest {
     }
 
     @Test
-    public void bodySizeLimit() {
+    public void bodySizeLimitStaysBelowNanoHttpdsMemoryLimit() {
         assertFalse(RequestGuard.isBodyTooLarge(null));
         assertFalse(RequestGuard.isBodyTooLarge("0"));
-        assertFalse(RequestGuard.isBodyTooLarge("1024"));
-        assertTrue(RequestGuard.isBodyTooLarge("1025"));
+        assertFalse(RequestGuard.isBodyTooLarge("1023"));
+        assertTrue(RequestGuard.isBodyTooLarge("1024"));
         assertTrue(RequestGuard.isBodyTooLarge("-1"));
         assertTrue(RequestGuard.isBodyTooLarge("abc"));
     }
