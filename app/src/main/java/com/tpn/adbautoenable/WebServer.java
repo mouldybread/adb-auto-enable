@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
 import java.io.BufferedReader;
@@ -467,6 +468,11 @@ public class WebServer extends NanoHTTPD {
         return context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Reading needs no permission. A value that is missing or unreadable counts as off. */
+    private boolean isWirelessDebuggingOn() {
+        return Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
+    }
+
     /**
      * Asks the device for WRITE_SECURE_SETTINGS again, the same way the pairing step does, and
      * reports what happened. The request runs while the caller waits, so the answer is the
@@ -526,13 +532,15 @@ public class WebServer extends NanoHTTPD {
         boolean switchPortEnabled = isPortSwitchEnabled();
         PortState portState = PortStateStore.get(prefs);
         int lastKnownPort = PortStateStore.knownPort(prefs);
+        boolean secureSettingsGranted = hasSecureSettingsPermission();
+        boolean wirelessDebuggingOn = isWirelessDebuggingOn();
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d}",
+                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d,\"secureSettingsGranted\":%b,\"wirelessDebuggingOn\":%b}",
                 ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled,
-                ApiJson.quote(portState.wire), lastKnownPort
+                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn
         );
         Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);
