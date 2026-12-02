@@ -38,6 +38,19 @@
             return 'Not discovered yet';
         }
         
+        // What the "Last Boot Status" line says. It describes how the last boot run ended, not what
+        // is true now: the target port can come up after a run gave up, or be fixed by hand. So when
+        // the run reported a failure but the target port answers, say so next to it. Not done when
+        // port switching is off, because the target port is not the goal then.
+        function lastStatusText(data) {
+            const status = data.lastStatus || '';
+            const portSwitching = data.switchPortEnabled !== false;
+            if (portSwitching && data.adb5555Available && /^Failed/.test(status)) {
+                return status + ' (but port ' + data.targetPort + ' is available now)';
+            }
+            return status;
+        }
+        
         function refreshStatus() {
             fetch('/api/status')
                 .then(r => r.json())
@@ -55,7 +68,7 @@
                             '<span class="status good">✓ Available</span>' : 
                             '<span class="status bad">✗ Not available</span>';
                     }
-                    document.getElementById('last-status').textContent = data.lastStatus;
+                    document.getElementById('last-status').textContent = lastStatusText(data);
                     document.getElementById('current-port').textContent = lastKnownPortText(data);
                     
                     const portInput = document.getElementById('target-port-input');
