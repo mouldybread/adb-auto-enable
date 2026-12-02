@@ -1,0 +1,359 @@
+        let autoRefreshPaused = false;
+        let logsRefreshInterval;
+        
+        function showActivity(text) {
+            const bar = document.getElementById('top-status-bar');
+            const spinner = document.getElementById('status-spinner');
+            const textEl = document.getElementById('status-text');
+            bar.className = 'status-bar';
+            spinner.style.display = 'block';
+            textEl.textContent = text;
+        }
+        
+        function showResult(text, isSuccess) {
+            const bar = document.getElementById('top-status-bar');
+            const spinner = document.getElementById('status-spinner');
+            const textEl = document.getElementById('status-text');
+            bar.className = 'status-bar ' + (isSuccess ? 'success' : 'error');
+            spinner.style.display = 'none';
+            textEl.textContent = text;
+        }
+        
+        function refreshStatus() {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(data => {
+                    document.getElementById('pairing-status').innerHTML = data.isPaired ? 
+                        '<span class="status good">✓ Paired</span>' : 
+                        '<span class="status bad">✗ Not paired</span>';
+                    document.getElementById('port-status').innerHTML = data.adb5555Available ? 
+                        '<span class="status good">✓ Available</span>' : 
+                        '<span class="status bad">✗ Not available</span>';
+                    document.getElementById('last-status').textContent = data.lastStatus;
+                    document.getElementById('current-port').textContent = (data.currentPort === -1) ? 'NONE' : data.currentPort;
+                    
+                    const portInput = document.getElementById('target-port-input');
+                    if (document.activeElement !== portInput) {
+                        portInput.value = data.targetPort;
+                    }
+                    
+                    if (data.isPaired) {
+                        document.getElementById('pairing-card').style.display = 'none';
+                        document.getElementById('paired-card').style.display = 'block';
+                    } else {
+                        document.getElementById('pairing-card').style.display = 'block';
+                        document.getElementById('paired-card').style.display = 'none';
+                    }
+                    
+                    if (data.adb5555Available) {
+                        document.getElementById('switch-card').style.display = 'none';
+                    } else {
+                        document.getElementById('switch-card').style.display = 'block';
+                    }
+                });
+        }
+        
+        function saveTargetPort() {
+            const port = document.getElementById('target-port-input').value;
+            const successDiv = document.getElementById('port-success');
+            const errorDiv = document.getElementById('port-error');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            showActivity('Saving target port...');
+            
+            fetch('/api/port', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'port=' + port
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    successDiv.textContent = data.message;
+                    successDiv.style.display = 'block';
+                    showResult(data.message, true);
+                    setTimeout(() => { successDiv.style.display = 'none'; }, 3000);
+                    refreshStatus();
+                } else {
+                    errorDiv.textContent = data.error || 'Failed to update port';
+                    errorDiv.style.display = 'block';
+                    showResult(data.error || 'Failed to update port', false);
+                }
+            })
+            .catch(e => {
+                errorDiv.textContent = 'Error: ' + e.message;
+                errorDiv.style.display = 'block';
+                showResult('Error: ' + e.message, false);
+            });
+        }
+        
+        function saveAndSwitchPort() {
+            const port = document.getElementById('target-port-input').value;
+            const successDiv = document.getElementById('port-success');
+            const errorDiv = document.getElementById('port-error');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            showActivity('Saving port and switching...');
+            
+            fetch('/api/port', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'port=' + port
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    return fetch('/api/switch');
+                } else {
+                    throw new Error(data.error || 'Failed to update port');
+                }
+            })
+            .then(r => r.json())
+            .then(data => {
+                successDiv.textContent = 'Port saved and switch initiated! Check logs below.';
+                successDiv.style.display = 'block';
+                showResult('Port saved and switch initiated successfully!', true);
+                setTimeout(() => { successDiv.style.display = 'none'; }, 4000);
+                refreshStatus();
+                refreshLogs();
+            })
+            .catch(e => {
+                errorDiv.textContent = 'Error: ' + e.message;
+                errorDiv.style.display = 'block';
+                showResult('Error: ' + e.message, false);
+            });
+        }
+        
+        function toggleWebServer(enable) {
+            if (!enable && !confirm('Are you sure you want to disable the web server? Once disabled, you will need to restart the app or use another method to access configuration settings.')) {
+                return;
+            }
+            
+            const successDiv = document.getElementById('web-server-success');
+            const errorDiv = document.getElementById('web-server-error');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            showActivity('Updating web server setting...');
+            
+            fetch('/api/webserver', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'enabled=' + enable
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    successDiv.textContent = data.message;
+                    successDiv.style.display = 'block';
+                    showResult(data.message, true);
+                } else {
+                    errorDiv.textContent = data.error || 'Failed to update setting';
+                    errorDiv.style.display = 'block';
+                    showResult(data.error || 'Failed', false);
+                }
+            })
+            .catch(e => {
+                successDiv.textContent = 'Web server setting updated. If disabled, connection will close shortly.';
+                successDiv.style.display = 'block';
+                showResult('Web server setting updated', true);
+            });
+        }
+        
+        function refreshLogs() {
+            fetch('/api/logs')
+                .then(r => r.json())
+                .then(data => {
+                    const container = document.getElementById('logs-container');
+                    const wasScrolledToBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 1;
+                    container.textContent = data.logs || 'No logs available';
+                    if (wasScrolledToBottom) {
+                        container.scrollTop = container.scrollHeight;
+                    }
+                })
+                .catch(e => {
+                    document.getElementById('logs-container').textContent = 'Error loading logs: ' + e.message;
+                });
+        }
+        
+        function copyLogs() {
+            const logs = document.getElementById('logs-container').textContent;
+            
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(logs).then(() => {
+                    const btn = event.target;
+                    const originalText = btn.textContent;
+                    btn.textContent = '✓ Copied!';
+                    setTimeout(() => { btn.textContent = originalText; }, 2000);
+                }).catch(e => {
+                    copyLogsViaTextarea(logs, event.target);
+                });
+            } else {
+                copyLogsViaTextarea(logs, event.target);
+            }
+        }
+        
+        function copyLogsViaTextarea(text, btn) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            
+            const originalText = btn.textContent;
+            btn.textContent = '✓ Copied!';
+            setTimeout(() => { btn.textContent = originalText; }, 2000);
+        }
+        
+        function resetPairing() {
+            const successDiv = document.getElementById('reset-success');
+            const errorDiv = document.getElementById('reset-error');
+            
+            if (confirm('Are you sure you want to reset pairing? You will need to pair again.')) {
+                showActivity('Resetting pairing credentials...');
+                fetch('/api/reset', {
+                    method: 'POST'
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        successDiv.textContent = data.message;
+                        successDiv.style.display = 'block';
+                        errorDiv.style.display = 'none';
+                        showResult(data.message, true);
+                        setTimeout(() => {
+                            successDiv.style.display = 'none';
+                            refreshStatus();
+                        }, 3000);
+                    } else {
+                        errorDiv.textContent = 'Reset failed: ' + (data.error || 'Unknown error');
+                        errorDiv.style.display = 'block';
+                        successDiv.style.display = 'none';
+                        showResult('Reset failed', false);
+                    }
+                })
+                .catch(e => {
+                    errorDiv.textContent = 'Error: ' + e.message;
+                    errorDiv.style.display = 'block';
+                    successDiv.style.display = 'none';
+                    showResult('Error: ' + e.message, false);
+                });
+            }
+        }
+        
+        function pairDevice() {
+            const port = document.getElementById('pair-port').value;
+            const code = document.getElementById('pair-code').value;
+            const successDiv = document.getElementById('pair-success');
+            const errorDiv = document.getElementById('pair-error');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            showActivity('Pairing device and requesting self-grant permissions...');
+            
+            fetch('/api/pair', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'port=' + port + '&code=' + code
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    successDiv.textContent = data.message;
+                    successDiv.style.display = 'block';
+                    showResult(data.message, true);
+                    setTimeout(refreshStatus, 2000);
+                } else {
+                    errorDiv.textContent = data.error || 'Pairing failed';
+                    errorDiv.style.display = 'block';
+                    showResult(data.error || 'Pairing failed', false);
+                }
+            })
+            .catch(e => {
+                errorDiv.textContent = 'Error: ' + e.message;
+                errorDiv.style.display = 'block';
+                showResult('Error: ' + e.message, false);
+            });
+        }
+        
+        function switchPort() {
+            const infoDiv = document.getElementById('switch-info');
+            showActivity('Switching ADB target port...');
+            
+            fetch('/api/switch')
+                .then(r => r.json())
+                .then(data => {
+                    infoDiv.textContent = data.message;
+                    infoDiv.style.display = 'block';
+                    showResult('Port switch initiated successfully!', true);
+                    setTimeout(() => {
+                        infoDiv.style.display = 'none';
+                        refreshStatus();
+                        refreshLogs();
+                    }, 5000);
+                })
+                .catch(e => {
+                    showResult('Switch failed: ' + e.message, false);
+                });
+        }
+        
+        function runTest() {
+            const infoDiv = document.getElementById('test-info');
+            showActivity('Running boot configuration test...');
+            
+            fetch('/api/test')
+                .then(r => r.json())
+                .then(data => {
+                    infoDiv.textContent = data.message;
+                    infoDiv.style.display = 'block';
+                    showResult('Test sequence started successfully!', true);
+                    setTimeout(() => {
+                        infoDiv.style.display = 'none';
+                        refreshLogs();
+                    }, 3000);
+                })
+                .catch(e => {
+                    showResult('Test failed: ' + e.message, false);
+                });
+        }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const logsContainer = document.getElementById('logs-container');
+            const pausedIndicator = document.getElementById('paused-indicator');
+            
+            logsContainer.addEventListener('mousedown', function() {
+                autoRefreshPaused = true;
+                pausedIndicator.style.display = 'inline';
+                clearInterval(logsRefreshInterval);
+            });
+            
+            document.addEventListener('mouseup', function() {
+                setTimeout(() => {
+                    if (window.getSelection().toString().length === 0) {
+                        autoRefreshPaused = false;
+                        pausedIndicator.style.display = 'none';
+                        startLogsAutoRefresh();
+                    }
+                }, 100);
+            });
+        });
+        
+        function startLogsAutoRefresh() {
+            if (!autoRefreshPaused) {
+                logsRefreshInterval = setInterval(() => {
+                    if (!autoRefreshPaused) {
+                        refreshLogs();
+                    }
+                }, 3000);
+            }
+        }
+        
+        refreshStatus();
+        refreshLogs();
+        
+        setInterval(refreshStatus, 5000);
+        startLogsAutoRefresh();
+    

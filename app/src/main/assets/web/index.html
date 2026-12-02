@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ADB Auto-Enable Configuration</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="top-status-bar" class="status-bar success">
+        <div class="spinner" id="status-spinner"></div>
+        <span id="status-text">System Ready</span>
+    </div>
+
+    <h1>🔧 ADB Auto-Enable Configuration</h1>
+    
+    <div class="card">
+        <h2>📊 System Status</h2>
+        <div id="status-display">
+            <div class="status-row">
+                <div class="status-label">Pairing Status:</div>
+                <div class="status-value" id="pairing-status">Loading...</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label">ADB Target Port:</div>
+                <div class="status-value" id="port-status">Loading...</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label">Device IP:</div>
+                <div class="status-value">{{deviceIP}}</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label">Last Boot Status:</div>
+                <div class="status-value" id="last-status">Loading...</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label">Current Port:</div>
+                <div class="status-value" id="current-port">Loading...</div>
+            </div>
+        </div>
+        <button onclick="refreshStatus()">🔄 Refresh Status</button>
+    </div>
+    
+    <div class="card" id="pairing-card">
+        <h2>🔐 Initial Pairing (One-Time Setup)</h2>
+        <div class="instruction">
+            <strong>Step 1:</strong> On your Android device, go to:<br>
+            <strong>Settings → Developer Options → Wireless Debugging</strong><br>
+            Tap <strong>"Pair device with pairing code"</strong><br><br>
+            <strong>Step 2:</strong> Copy the pairing code and port shown and enter them below:<br>
+        </div>
+        <div>
+            <input type="text" id="pair-code" placeholder="Pairing Code" />
+            <input type="number" id="pair-port" placeholder="Pairing Port" />
+            <button onclick="pairDevice()">🔗 Pair Device</button>
+        </div>
+        <div id="pair-success" class="success"></div>
+        <div id="pair-error" class="error"></div>
+        <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>
+    </div>
+    
+    <div class="card" id="paired-card" style="display:none">
+        <h2>✅ Device Paired</h2>
+        <div class="instruction">Your device is successfully paired and ready to use!</div>
+        <button onclick="resetPairing()" class="danger">🔄 Reset Pairing</button>
+        <div id="reset-success" class="success"></div>
+        <div id="reset-error" class="error"></div>
+    </div>
+    
+    <div class="card" id="port-config-card">
+        <h2>⚙️ Target Port Configuration</h2>
+        <div class="instruction">
+            Configure the target TCP port and switch immediately:
+        </div>
+        <div>
+            <input type="number" id="target-port-input" placeholder="Target Port" />
+            <button onclick="saveTargetPort()" class="secondary">💾 Save Port</button>
+            <button onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
+        </div>
+        <div id="port-success" class="success"></div>
+        <div id="port-error" class="error"></div>
+    </div>
+    
+    <div class="card" id="switch-card">
+        <h2>🔄 Switch Target Port</h2>
+        <div class="instruction">
+            After pairing and enabling wireless debugging, switch ADB to your target port:
+        </div>
+        <button onclick="switchPort()">🔀 Switch Target Port Now</button>
+        <div id="switch-info" class="info"></div>
+    </div>
+    
+    <div class="card">
+        <h2>🌐 Web Interface Control</h2>
+        <div class="instruction">
+            Disable the web server to run completely silent on future boots and reduce resource usage:
+        </div>
+        <button onclick="toggleWebServer(false)" class="danger">🛑 Disable Web Server</button>
+        <button onclick="toggleWebServer(true)" class="secondary">🟢 Enable Web Server</button>
+        <div id="web-server-success" class="success"></div>
+        <div id="web-server-error" class="error"></div>
+    </div>
+
+    <div class="card">
+        <h2>🧪 Testing</h2>
+        <div class="instruction">
+            Test the full boot configuration sequence:
+        </div>
+        <button onclick="runTest()">▶️ Run Test Now</button>
+        <div id="test-info" class="info"></div>
+    </div>
+    
+    <div class="card">
+        <h2>📋 Live Logs</h2>
+        <div class="logs-controls">
+            <button onclick="copyLogs()" class="secondary">📋 Copy to Clipboard</button>
+            <span id="paused-indicator" class="paused" style="display:none">Auto-refresh paused</span>
+        </div>
+        <div id="logs-container">Loading logs...</div>
+    </div>
+    
+    <script src="/app.js"></script>
+</body>
+</html>
