@@ -93,10 +93,14 @@ final class AdbDiscovery {
 
     private static AdbEndpoint chooseReachable(Session session) {
         List<AdbEndpoint> candidates = session.candidates();
-        AdbEndpoint chosen = EndpointSelector.select(candidates, new TcpProbe());
+        // Same hosts, in the same order, as the connect step in AdbConfigService: loopback first,
+        // then the LAN addresses. A candidate is reachable if any of them accepts a connection.
+        EndpointSelector.Prober prober = new HostFallbackProbe(new TcpProbe(),
+                endpoint -> NetworkUtils.getAdbCandidateHosts(session.context, endpoint.host));
+        AdbEndpoint chosen = EndpointSelector.select(candidates, prober);
         session.log("candidate check; candidates=" + candidates + "; chosen=" + chosen
                 + (chosen == null && !candidates.isEmpty()
-                        ? "; none accepted a connection, caller falls back to the port sweep" : ""));
+                        ? "; none accepted a connection on any host, caller falls back to the port sweep" : ""));
         return chosen;
     }
 

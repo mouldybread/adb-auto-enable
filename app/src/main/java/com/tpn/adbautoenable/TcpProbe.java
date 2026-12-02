@@ -6,7 +6,8 @@ import java.net.Socket;
 
 /** Plain TCP reachability check for an endpoint. No Android classes. */
 final class TcpProbe implements EndpointSelector.Prober {
-    static final int DEFAULT_TIMEOUT_MS = 300;
+    /** Matches AdbConfigService.isTcpPortOpen. A live local port answers in a few ms. */
+    static final int DEFAULT_TIMEOUT_MS = 500;
     private final int timeoutMs;
 
     TcpProbe() { this(DEFAULT_TIMEOUT_MS); }
