@@ -169,6 +169,12 @@ final class AdbDiscovery {
             for (Watch watch : watches.values()) if (watch.endpoint != null) result = watch.endpoint;
             return result;
         }
+        /** Every accepted endpoint, in the order the services were found. */
+        synchronized List<AdbEndpoint> candidates() {
+            List<AdbEndpoint> list = new ArrayList<>();
+            for (Watch watch : watches.values()) if (watch.endpoint != null) list.add(watch.endpoint);
+            return list;
+        }
         synchronized void summary() {
             if (summarized) return;
             summarized = true;
