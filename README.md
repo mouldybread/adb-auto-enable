@@ -65,6 +65,38 @@ adb install app/build/outputs/apk/release/app-release.apk
 adb connect your-device-ip:5555
 ```
 
+## Port Switching (Optional)
+
+By default the app switches ADB to a fixed TCP port (5555 unless you change it) after every boot, so `adb connect your-device-ip:5555` always works. If you only want Wireless Debugging enabled at boot, and are happy to use its own port, you can turn port switching off.
+
+| | Port switching on (default) | Port switching off |
+|---|---|---|
+| Wireless Debugging enabled at boot | Yes | Yes |
+| Port discovery and `tcpip` switch | Yes | No |
+| Connect with | `adb connect your-device-ip:5555` (or your target port) | `adb connect your-device-ip:<port>`, using the port shown under **Settings → Developer Options → Wireless Debugging** |
+
+Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device.
+
+### Changing the setting
+
+- **On the device:** use the **Switch ADB to legacy TCP port on boot** switch on the app's main screen.
+- **In the web interface:** use the **Legacy ADB Port Switching** card.
+- **Over HTTP:**
+
+```bash
+# turn port switching off (use enabled=true to turn it back on)
+curl -X POST -d 'enabled=false' http://your-device-ip:9093/api/switchport
+```
+
+`GET /api/status` includes `switchPortEnabled`.
+
+### What changes when it is off
+
+- After boot the app enables Wireless Debugging, checks that Android kept it enabled, and stops. The status line reads `Success - wireless debugging enabled (port switch off)`.
+- **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
+- Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
+- On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
+
 ## Troubleshooting
 ### Pairing fails
 If pairing fails please open an issue and include your device, version, logs from the web-based gui and/or ADB logs:
@@ -120,8 +152,8 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
 4. **Early Setting Enforcement**: Writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays.
 5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
-6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`).
-7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command.
+6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off.
+7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
 8. **Done!**: ADB is available on your target port for external connections!
 
 ## Technical Details
@@ -131,12 +163,13 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 ```text
 adb-auto-enable/
 ├── app/src/main/java/com/tpn/adbautoenable/
-│   ├── MainActivity.java          # Activity with Target Port UI controls
+│   ├── MainActivity.java          # Shows the web UI address and on-device switches
 │   ├── AdbConfigService.java      # Foreground service executing boot sequence
 │   ├── BootReceiver.java          # Instant boot broadcast receiver
 │   ├── AdbHelper.java             # Wire protocol implementation & port switcher
 │   ├── NetworkUtils.java          # Live IP resolution & connectivity checks
-│   └── WebServer.java             # NanoHTTPD web UI with live logs & status
+│   └── WebServer.java             # NanoHTTPD web server, API and live logs
+├── app/src/main/assets/web/       # Web UI served by WebServer (index.html, style.css, app.js)
 ├── app/src/main/AndroidManifest.xml
 └── README.md
 ```
@@ -157,6 +190,8 @@ Step 0: Write adb_wifi_enabled = 1 immediately
 Step 1: Wait for WiFi connection (up to 60s)
   ↓
 Step 2: Wait for system stabilization (30s)
+  ↓
+Port switching off? Confirm Wireless Debugging stayed enabled, then stop
   ↓
 Step 3: Discover randomized ADB port (mDNS → 64-thread socket sweep fallback)
   ↓
