@@ -1,4 +1,5 @@
         :root {
+            color-scheme: light dark;
             --page-bg: #f5f5f5;
             --text: #000000;
             --card-bg: #ffffff;
@@ -10,6 +11,7 @@
             --input-bg: #ffffff;
             --input-text: #000000;
             --input-border: #dddddd;
+            --placeholder: #757575;
             --code-bg: #f4f4f4;
             --instruction-bg: #e3f2fd;
             --good-bg: #d4edda;
@@ -23,15 +25,71 @@
             --btn-secondary: #1565C0;
             --btn-warning: #C25400;
             --btn-danger: #C62828;
-            --bar-bg: #2196F3;
-            --bar-success: #4CAF50;
-            --bar-error: #f44336;
+            --toggle-bg: #e0e0e0;
+            --toggle-text: #222222;
+            --bar-bg: #1565C0;
+            --bar-success: #2E7D32;
+            --bar-error: #C62828;
             --bar-text: #ffffff;
             --bar-shadow: rgba(0,0,0,0.15);
             --spinner-track: rgba(255,255,255,0.3);
             --spinner-head: #ffffff;
             --logs-bg: #1e1e1e;
             --logs-text: #d4d4d4;
+        }
+        :root[data-theme="light"] { color-scheme: light; }
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --page-bg: #121212;
+            --text: #e6e6e6;
+            --card-bg: #1e1e1e;
+            --card-shadow: rgba(0,0,0,0.5);
+            --heading: #f0f0f0;
+            --subheading: #b3b3b3;
+            --row-border: #333333;
+            --input-bg: #2b2b2b;
+            --input-text: #e6e6e6;
+            --input-border: #555555;
+            --placeholder: #a3a3a3;
+            --code-bg: #2b2b2b;
+            --instruction-bg: #1b2a3a;
+            --good-bg: #1e3a26;
+            --good-text: #a5e8b5;
+            --bad-bg: #4a2226;
+            --bad-text: #f8bcc1;
+            --info-bg: #17343a;
+            --info-text: #a6e0ea;
+            --toggle-bg: #333333;
+            --toggle-text: #eeeeee;
+            --bar-shadow: rgba(0,0,0,0.5);
+            --logs-bg: #0d0d0d;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]):not([data-theme="dark"]) {
+                --page-bg: #121212;
+                --text: #e6e6e6;
+                --card-bg: #1e1e1e;
+                --card-shadow: rgba(0,0,0,0.5);
+                --heading: #f0f0f0;
+                --subheading: #b3b3b3;
+                --row-border: #333333;
+                --input-bg: #2b2b2b;
+                --input-text: #e6e6e6;
+                --input-border: #555555;
+                --placeholder: #a3a3a3;
+                --code-bg: #2b2b2b;
+                --instruction-bg: #1b2a3a;
+                --good-bg: #1e3a26;
+                --good-text: #a5e8b5;
+                --bad-bg: #4a2226;
+                --bad-text: #f8bcc1;
+                --info-bg: #17343a;
+                --info-text: #a6e0ea;
+                --toggle-bg: #333333;
+                --toggle-text: #eeeeee;
+                --bar-shadow: rgba(0,0,0,0.5);
+                --logs-bg: #0d0d0d;
+            }
         }
         body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padding: 20px; background: var(--page-bg); color: var(--text); }
         .status-bar { position: sticky; top: 0; z-index: 1000; background: var(--bar-bg); color: var(--bar-text); padding: 12px 20px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; box-shadow: 0 4px 6px var(--bar-shadow); transition: background 0.3s; }
@@ -40,6 +98,7 @@
         .spinner { width: 18px; height: 18px; border: 3px solid var(--spinner-track); border-top: 3px solid var(--spinner-head); border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 12px; flex-shrink: 0; display: none; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         .card { background: var(--card-bg); border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px var(--card-shadow); }
+        .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
         h1 { color: var(--heading); margin-top: 0; }
         h2 { color: var(--subheading); font-size: 18px; border-bottom: 2px solid var(--accent-line); padding-bottom: 10px; }
         button { background: var(--btn-primary); color: var(--btn-text); border: none; padding: 12px 24px; font-size: 16px; border-radius: 4px; cursor: pointer; margin: 5px; }
@@ -48,14 +107,16 @@
         button.secondary { background: var(--btn-secondary); }
         button.warning { background: var(--btn-warning); }
         button.danger { background: var(--btn-danger); }
+        button.theme-toggle { background: var(--toggle-bg); color: var(--toggle-text); margin: 0; padding: 6px 12px; font-size: 14px; flex-shrink: 0; white-space: nowrap; }
         input { padding: 10px; font-size: 14px; background: var(--input-bg); color: var(--input-text); border: 1px solid var(--input-border); border-radius: 4px; width: 200px; margin: 5px; }
+        input::placeholder { color: var(--placeholder); opacity: 1; }
         .status { padding: 8px; border-radius: 4px; margin: 5px 0; }
         .status.good { background: var(--good-bg); color: var(--good-text); }
         .status.bad { background: var(--bad-bg); color: var(--bad-text); }
         code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-family: monospace; display: block; margin: 10px 0; white-space: pre-wrap; word-break: break-all; }
         .instruction { background: var(--instruction-bg); padding: 15px; border-radius: 4px; margin: 10px 0; }
-        .success { background: var(--good-bg); color: var(--good-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }
-        .error { background: var(--bad-bg); color: var(--bad-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }
+        .success:not(.status-bar) { background: var(--good-bg); color: var(--good-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }
+        .error:not(.status-bar) { background: var(--bad-bg); color: var(--bad-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }
         .info { background: var(--info-bg); color: var(--info-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }
         .status-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--row-border); }
         .status-row:last-child { border-bottom: none; }

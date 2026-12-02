@@ -3,7 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>ADB Auto-Enable Configuration</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('adb-theme');
+                if (t === 'light' || t === 'dark') {
+                    document.documentElement.setAttribute('data-theme', t);
+                }
+            } catch (e) {}
+        })();
+    </script>
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,7 +23,10 @@
         <span id="status-text">System Ready</span>
     </div>
 
-    <h1>🔧 ADB Auto-Enable Configuration</h1>
+    <div class="page-header">
+        <h1>🔧 ADB Auto-Enable Configuration</h1>
+        <button type="button" id="theme-toggle" class="theme-toggle">🌓 Auto</button>
+    </div>
     
     <div class="card">
         <h2>📊 System Status</h2>
@@ -156,6 +170,42 @@
         <div id="logs-container">Loading logs...</div>
     </div>
     
+    <script>
+        (function () {
+            var KEY = 'adb-theme';
+            var modes = ['auto', 'light', 'dark'];
+            var labels = {auto: '🌓 Auto', light: '☀️ Light', dark: '🌙 Dark'};
+            var button = document.getElementById('theme-toggle');
+            var current = 'auto';
+            try {
+                var saved = localStorage.getItem(KEY);
+                if (saved === 'light' || saved === 'dark') {
+                    current = saved;
+                }
+            } catch (e) {}
+            function apply(mode) {
+                if (mode === 'auto') {
+                    document.documentElement.removeAttribute('data-theme');
+                } else {
+                    document.documentElement.setAttribute('data-theme', mode);
+                }
+                button.textContent = labels[mode];
+                button.setAttribute('aria-label', 'Theme: ' + mode + '. Click to change.');
+            }
+            button.addEventListener('click', function () {
+                current = modes[(modes.indexOf(current) + 1) % modes.length];
+                try {
+                    if (current === 'auto') {
+                        localStorage.removeItem(KEY);
+                    } else {
+                        localStorage.setItem(KEY, current);
+                    }
+                } catch (e) {}
+                apply(current);
+            });
+            apply(current);
+        })();
+    </script>
     <script src="/session.js"></script>
     <script src="/app.js"></script>
 </body>
