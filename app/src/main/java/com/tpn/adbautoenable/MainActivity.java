@@ -68,13 +68,24 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Native On-Device Toggle Switch for the legacy ADB port switch (#33)
+        Switch switchPortSwitch = new Switch(this);
+        switchPortSwitch.setTextSize(16);
+        switchPortSwitch.setText("\nSwitch ADB to legacy TCP port on boot");
+        switchPortSwitch.setChecked(prefs.getBoolean("switch_port_enabled", true));
+        switchPortSwitch.setPadding(0, 30, 0, 10);
+
+        switchPortSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                prefs.edit().putBoolean("switch_port_enabled", isChecked).apply());
+
         TextView instructionText = new TextView(this);
-        instructionText.setText("\nOpen this URL in your browser to configure pairing, target ports, and manage the app.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.");
+        instructionText.setText("\nOpen this URL in your browser to configure pairing, target ports, and manage the app.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
 
         layout.addView(titleText);
         layout.addView(statusText);
         layout.addView(urlText);
         layout.addView(webServerSwitch);
+        layout.addView(switchPortSwitch);
         layout.addView(instructionText);
 
         setContentView(layout);

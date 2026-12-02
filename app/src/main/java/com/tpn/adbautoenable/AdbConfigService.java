@@ -27,11 +27,13 @@ public class AdbConfigService extends Service {
     private static final String KEY_LAST_STATUS = "last_status";
     private static final String KEY_LAST_PORT = "last_port";
     private static final String KEY_TARGET_PORT = "target_port";
+    private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
     private static final int INITIAL_BOOT_DELAY_SECONDS = 30;
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final int RETRY_DELAY_SECONDS = 10;
     private static final int WEB_SERVER_PORT = 9093;
     private static final long TARGET_PORT_VERIFY_TIMEOUT_MS = 15000;
+    private static final long WIRELESS_DEBUGGING_VERIFY_DELAY_MS = 3000;
 
     private WebServer webServer;
     private volatile boolean isConfiguring = false;
@@ -355,6 +357,12 @@ public class AdbConfigService extends Service {
             // daemon. Adapted from #27 by @Andi316.
             prepareWirelessAdbStack();
 
+            // Port switching is optional (#33). When it is off, enabling wireless
+            // debugging is the whole job: no discovery and no tcpip switch.
+            if (!isPortSwitchEnabled()) {
+                return verifyWirelessDebuggingEnabled();
+            }
+
             Log.i(TAG, "Step 2: Waiting for ADB service to start...");
             updateNotification("Waiting for ADB service...");
             Thread.sleep(15000);
@@ -447,6 +455,36 @@ public class AdbConfigService extends Service {
             updateNotification("Failed - error");
             return false;
         }
+    }
+
+    private boolean isPortSwitchEnabled() {
+        return getPrefs().getBoolean(KEY_SWITCH_PORT_ENABLED, true);
+    }
+
+    /**
+     * Used when port switching is disabled. Android can silently reset
+     * adb_wifi_enabled (for example when the current network is not trusted yet),
+     * so read the setting back after a short delay instead of assuming the write
+     * stuck. Returning false lets the normal retry loop re-assert it.
+     */
+    private boolean verifyWirelessDebuggingEnabled() throws InterruptedException {
+        Log.i(TAG, "Port switching is disabled by preference; only enabling wireless debugging");
+        updateNotification("Verifying wireless debugging...");
+        updateStatus("Verifying wireless debugging...");
+        Thread.sleep(WIRELESS_DEBUGGING_VERIFY_DELAY_MS);
+
+        int enabled = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0);
+        if (enabled == 1) {
+            Log.i(TAG, "Wireless debugging is enabled; port switch skipped");
+            updateStatus("Success - wireless debugging enabled (port switch off)");
+            updateNotification("Success - wireless debugging enabled");
+            return true;
+        }
+
+        Log.e(TAG, "Wireless debugging was turned off again by Android");
+        updateStatus("Failed - Android turned wireless debugging off");
+        updateNotification("Failed - wireless debugging turned off");
+        return false;
     }
 
     /**
