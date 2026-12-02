@@ -155,6 +155,10 @@ public class AdbConfigService extends Service {
                     Log.w(TAG, "Configuration already in progress, ignoring duplicate request");
                     return START_STICKY;
                 }
+                if (!PortConfigGuard.SHARED.tryStart(SystemClock.elapsedRealtime())) {
+                    Log.w(TAG, "A manual port switch is running, ignoring boot configuration request");
+                    return START_STICKY;
+                }
 
                 isConfiguring = true;
                 setPortState(PortState.DISCOVERING);
@@ -179,6 +183,7 @@ public class AdbConfigService extends Service {
                         updateNotification("Web server running - Boot config failed");
                     } finally {
                         isConfiguring = false;
+                        PortConfigGuard.SHARED.finish();
                     }
                     // Keep web server running
                     updateNotification("Web server running on port " + WEB_SERVER_PORT);
@@ -413,7 +418,7 @@ public class AdbConfigService extends Service {
 
             Log.i(TAG, "Found ADB at " + endpoint);
             saveLastPort(endpoint.port);
-            setPortState(PortState.DISCOVERED);
+            setPortState(PortState.DISCOVERED, endpoint.port);
 
             int targetPort = getTargetPort();
             Log.i(TAG, "Step 4: Switching to port " + targetPort + "...");
@@ -442,7 +447,7 @@ public class AdbConfigService extends Service {
                     return false;
                 }
                 Log.i(TAG, "Successfully configured ADB at " + verifiedHost + ":" + targetPort + "!");
-                setPortState(PortState.SWITCHED);
+                setPortState(PortState.SWITCHED, targetPort);
                 updateStatus("Success - ADB at " + verifiedHost + ":" + targetPort);
                 updateNotification("Success - ADB on port " + targetPort);
                 return true;
@@ -515,7 +520,7 @@ public class AdbConfigService extends Service {
             if (endpoint != null) {
                 Log.i(TAG, "Wireless debugging port for display: " + endpoint);
                 saveLastPort(endpoint.port);
-                setPortState(PortState.DISCOVERED);
+                setPortState(PortState.DISCOVERED, endpoint.port);
             } else {
                 Log.i(TAG, "No wireless debugging port found for display");
                 setPortState(PortState.FAILED);
@@ -606,6 +611,10 @@ public class AdbConfigService extends Service {
 
     private void setPortState(PortState state) {
         PortStateStore.set(getPrefs(), state);
+    }
+
+    private void setPortState(PortState state, int knownPort) {
+        PortStateStore.set(getPrefs(), state, knownPort);
     }
 
     private void createNotificationChannel() {
