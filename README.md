@@ -26,7 +26,7 @@ Android 14 introduces enhanced ADB security which disables and randomises the po
 ### Requirements:
 
 - Android 14+ (tested on Chromecast with Google TV and modern Android builds)
-- A Wi-Fi connection: It may be possible to use an unrouted wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
+- A Wi-Fi connection: It may be possible to use a dummy wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
 - WRITE_SECURE_SETTINGS: The app asks for this permission itself after pairing. Some OEM builds block the request, so it fails or doesn't persist. Without it the app can still set up ADB at boot if wireless debugging is already on. See [Secure Settings Permission](#secure-settings-permission) and issue [#25](https://github.com/mouldybread/adb-auto-enable/issues/25).
 - Users must approve Android's "allow wireless debugging on this network" prompt once, with "Always allow on this network". Without it, the boot-time enable is reverted.
   
