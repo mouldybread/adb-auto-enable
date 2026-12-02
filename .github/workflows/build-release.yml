@@ -55,7 +55,7 @@ jobs:
             MINOR="${BASH_REMATCH[2]}"
             PATCH="${BASH_REMATCH[4]:-0}"
             if (( 10#$MINOR > 99 || 10#$PATCH > 99 )); then
-              echo "::error::minor and patch must be <= 99 (versionCode = major*10000 + minor*100 + patch)"
+              echo "::error::minor and patch must be <= 99 (versionCode = major*1000000 + minor*10000 + patch*100 + build)"
               exit 1
             fi
             NAME="${REF_NAME#v}"
