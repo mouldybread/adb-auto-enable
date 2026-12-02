@@ -135,6 +135,8 @@ A `discovering` state that has not been refreshed for 2 minutes, or that was lef
 
 `currentPort` says what is reachable now. `portState` says how the last run ended. They can disagree: after a manual switch that could not find a port again, `portState` is `failed` while `currentPort` may still be the target port. Trust `currentPort` for "can I connect", and `portState` for "what happened".
 
+`lastStatus` only describes the last boot configuration run. A manual switch with `/api/switch` updates `portState` and `lastKnownPort` but not `lastStatus`, so afterwards they can describe different runs. For example, `lastStatus` can still report a boot with port switching off while `portState` is `switched`.
+
 With port switching off, the boot configuration still looks up the Wireless Debugging port, for display only. It never switches the port and never changes whether the boot counts as successful. `portState` ends as `discovered` with that port in `lastKnownPort`, or as `failed` if none was found.
 
 ```bash
