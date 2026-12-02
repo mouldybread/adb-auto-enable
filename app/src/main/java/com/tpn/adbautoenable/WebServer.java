@@ -5,10 +5,14 @@ import android.content.SharedPreferences;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +57,10 @@ public class WebServer extends NanoHTTPD {
             return handleReset();
         } else if (uri.equals("/api/webserver") && method == Method.POST) {
             return handleToggleWebServer(session);
+        } else if (uri.equals("/style.css")) {
+            return serveAsset("web/style.css", "text/css; charset=utf-8");
+        } else if (uri.equals("/app.js")) {
+            return serveAsset("web/app.js", "application/javascript; charset=utf-8");
         } else {
             return newFixedLengthResponse(getHTML());
         }
@@ -431,521 +439,33 @@ public class WebServer extends NanoHTTPD {
         return NetworkUtils.getLiveDeviceIP(context);
     }
 
+    private String readAsset(String path) throws IOException {
+        try (InputStream in = context.getAssets().open(path);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private Response serveAsset(String path, String mimeType) {
+        try {
+            return newFixedLengthResponse(Response.Status.OK, mimeType, readAsset(path));
+        } catch (IOException e) {
+            Log.e(TAG, "Web UI asset could not be loaded: " + path, e);
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found");
+        }
+    }
+
     private String getHTML() {
-        String deviceIP = getDeviceIP();
-        return "<!DOCTYPE html>\n" +
-                "<html>\n" +
-                "<head>\n" +
-                "    <meta charset=\"UTF-8\">\n" +
-                "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n" +
-                "    <title>ADB Auto-Enable Configuration</title>\n" +
-                "    <style>\n" +
-                "        body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padding: 20px; background: #f5f5f5; }\n" +
-                "        .status-bar { position: sticky; top: 0; z-index: 1000; background: #2196F3; color: white; padding: 12px 20px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; box-shadow: 0 4px 6px rgba(0,0,0,0.15); transition: background 0.3s; }\n" +
-                "        .status-bar.success { background: #4CAF50; }\n" +
-                "        .status-bar.error { background: #f44336; }\n" +
-                "        .spinner { width: 18px; height: 18px; border: 3px solid rgba(255,255,255,0.3); border-top: 3px solid white; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 12px; flex-shrink: 0; display: none; }\n" +
-                "        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }\n" +
-                "        .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }\n" +
-                "        h1 { color: #333; margin-top: 0; }\n" +
-                "        h2 { color: #666; font-size: 18px; border-bottom: 2px solid #4CAF50; padding-bottom: 10px; }\n" +
-                "        button { background: #4CAF50; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 4px; cursor: pointer; margin: 5px; }\n" +
-                "        button:hover { opacity: 0.9; }\n" +
-                "        button.secondary { background: #2196F3; }\n" +
-                "        button.warning { background: #ff9800; }\n" +
-                "        button.danger { background: #f44336; }\n" +
-                "        input { padding: 10px; font-size: 14px; border: 1px solid #ddd; border-radius: 4px; width: 200px; margin: 5px; }\n" +
-                "        .status { padding: 8px; border-radius: 4px; margin: 5px 0; }\n" +
-                "        .status.good { background: #d4edda; color: #155724; }\n" +
-                "        .status.bad { background: #f8d7da; color: #721c24; }\n" +
-                "        code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; font-family: monospace; display: block; margin: 10px 0; white-space: pre-wrap; word-break: break-all; }\n" +
-                "        .instruction { background: #e3f2fd; padding: 15px; border-radius: 4px; margin: 10px 0; }\n" +
-                "        .success { background: #d4edda; color: #155724; padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }\n" +
-                "        .error { background: #f8d7da; color: #721c24; padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }\n" +
-                "        .info { background: #d1ecf1; color: #0c5460; padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }\n" +
-                "        .status-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }\n" +
-                "        .status-row:last-child { border-bottom: none; }\n" +
-                "        .status-label { font-weight: bold; color: #666; min-width: 150px; }\n" +
-                "        .status-value { flex: 1; text-align: right; }\n" +
-                "        #logs-container { background: #1e1e1e; color: #d4d4d4; font-family: 'Courier New', monospace; font-size: 12px; padding: 15px; border-radius: 4px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }\n" +
-                "        .logs-controls { margin-bottom: 10px; }\n" +
-                "        .paused { background: #ff9800; color: white; padding: 5px 10px; border-radius: 3px; font-size: 12px; margin-left: 10px; }\n" +
-                "    </style>\n" +
-                "</head>\n" +
-                "<body>\n" +
-                "    <div id=\"top-status-bar\" class=\"status-bar success\">\n" +
-                "        <div class=\"spinner\" id=\"status-spinner\"></div>\n" +
-                "        <span id=\"status-text\">System Ready</span>\n" +
-                "    </div>\n" +
-                "\n" +
-                "    <h1>🔧 ADB Auto-Enable Configuration</h1>\n" +
-                "    \n" +
-                "    <div class=\"card\">\n" +
-                "        <h2>📊 System Status</h2>\n" +
-                "        <div id=\"status-display\">\n" +
-                "            <div class=\"status-row\">\n" +
-                "                <div class=\"status-label\">Pairing Status:</div>\n" +
-                "                <div class=\"status-value\" id=\"pairing-status\">Loading...</div>\n" +
-                "            </div>\n" +
-                "            <div class=\"status-row\">\n" +
-                "                <div class=\"status-label\">ADB Target Port:</div>\n" +
-                "                <div class=\"status-value\" id=\"port-status\">Loading...</div>\n" +
-                "            </div>\n" +
-                "            <div class=\"status-row\">\n" +
-                "                <div class=\"status-label\">Device IP:</div>\n" +
-                "                <div class=\"status-value\">" + deviceIP + "</div>\n" +
-                "            </div>\n" +
-                "            <div class=\"status-row\">\n" +
-                "                <div class=\"status-label\">Last Boot Status:</div>\n" +
-                "                <div class=\"status-value\" id=\"last-status\">Loading...</div>\n" +
-                "            </div>\n" +
-                "            <div class=\"status-row\">\n" +
-                "                <div class=\"status-label\">Current Port:</div>\n" +
-                "                <div class=\"status-value\" id=\"current-port\">Loading...</div>\n" +
-                "            </div>\n" +
-                "        </div>\n" +
-                "        <button onclick=\"refreshStatus()\">🔄 Refresh Status</button>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\" id=\"pairing-card\">\n" +
-                "        <h2>🔐 Initial Pairing (One-Time Setup)</h2>\n" +
-                "        <div class=\"instruction\">\n" +
-                "            <strong>Step 1:</strong> On your Android device, go to:<br>\n" +
-                "            <strong>Settings → Developer Options → Wireless Debugging</strong><br>\n" +
-                "            Tap <strong>\"Pair device with pairing code\"</strong><br><br>\n" +
-                "            <strong>Step 2:</strong> Copy the pairing code and port shown and enter them below:<br>\n" +
-                "        </div>\n" +
-                "        <div>\n" +
-                "            <input type=\"text\" id=\"pair-code\" placeholder=\"Pairing Code\" />\n" +
-                "            <input type=\"number\" id=\"pair-port\" placeholder=\"Pairing Port\" />\n" +
-                "            <button onclick=\"pairDevice()\">🔗 Pair Device</button>\n" +
-                "        </div>\n" +
-                "        <div id=\"pair-success\" class=\"success\"></div>\n" +
-                "        <div id=\"pair-error\" class=\"error\"></div>\n" +
-                "        <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\" id=\"paired-card\" style=\"display:none\">\n" +
-                "        <h2>✅ Device Paired</h2>\n" +
-                "        <div class=\"instruction\">Your device is successfully paired and ready to use!</div>\n" +
-                "        <button onclick=\"resetPairing()\" class=\"danger\">🔄 Reset Pairing</button>\n" +
-                "        <div id=\"reset-success\" class=\"success\"></div>\n" +
-                "        <div id=\"reset-error\" class=\"error\"></div>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\" id=\"port-config-card\">\n" +
-                "        <h2>⚙️ Target Port Configuration</h2>\n" +
-                "        <div class=\"instruction\">\n" +
-                "            Configure the target TCP port and switch immediately:\n" +
-                "        </div>\n" +
-                "        <div>\n" +
-                "            <input type=\"number\" id=\"target-port-input\" placeholder=\"Target Port\" />\n" +
-                "            <button onclick=\"saveTargetPort()\" class=\"secondary\">💾 Save Port</button>\n" +
-                "            <button onclick=\"saveAndSwitchPort()\" class=\"warning\">💾 Save & Switch</button>\n" +
-                "        </div>\n" +
-                "        <div id=\"port-success\" class=\"success\"></div>\n" +
-                "        <div id=\"port-error\" class=\"error\"></div>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\" id=\"switch-card\">\n" +
-                "        <h2>🔄 Switch Target Port</h2>\n" +
-                "        <div class=\"instruction\">\n" +
-                "            After pairing and enabling wireless debugging, switch ADB to your target port:\n" +
-                "        </div>\n" +
-                "        <button onclick=\"switchPort()\">🔀 Switch Target Port Now</button>\n" +
-                "        <div id=\"switch-info\" class=\"info\"></div>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\">\n" +
-                "        <h2>🌐 Web Interface Control</h2>\n" +
-                "        <div class=\"instruction\">\n" +
-                "            Disable the web server to run completely silent on future boots and reduce resource usage:\n" +
-                "        </div>\n" +
-                "        <button onclick=\"toggleWebServer(false)\" class=\"danger\">🛑 Disable Web Server</button>\n" +
-                "        <button onclick=\"toggleWebServer(true)\" class=\"secondary\">🟢 Enable Web Server</button>\n" +
-                "        <div id=\"web-server-success\" class=\"success\"></div>\n" +
-                "        <div id=\"web-server-error\" class=\"error\"></div>\n" +
-                "    </div>\n" +
-                "\n" +
-                "    <div class=\"card\">\n" +
-                "        <h2>🧪 Testing</h2>\n" +
-                "        <div class=\"instruction\">\n" +
-                "            Test the full boot configuration sequence:\n" +
-                "        </div>\n" +
-                "        <button onclick=\"runTest()\">▶️ Run Test Now</button>\n" +
-                "        <div id=\"test-info\" class=\"info\"></div>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <div class=\"card\">\n" +
-                "        <h2>📋 Live Logs</h2>\n" +
-                "        <div class=\"logs-controls\">\n" +
-                "            <button onclick=\"copyLogs()\" class=\"secondary\">📋 Copy to Clipboard</button>\n" +
-                "            <span id=\"paused-indicator\" class=\"paused\" style=\"display:none\">Auto-refresh paused</span>\n" +
-                "        </div>\n" +
-                "        <div id=\"logs-container\">Loading logs...</div>\n" +
-                "    </div>\n" +
-                "    \n" +
-                "    <script>\n" +
-                "        let autoRefreshPaused = false;\n" +
-                "        let logsRefreshInterval;\n" +
-                "        \n" +
-                "        function showActivity(text) {\n" +
-                "            const bar = document.getElementById('top-status-bar');\n" +
-                "            const spinner = document.getElementById('status-spinner');\n" +
-                "            const textEl = document.getElementById('status-text');\n" +
-                "            bar.className = 'status-bar';\n" +
-                "            spinner.style.display = 'block';\n" +
-                "            textEl.textContent = text;\n" +
-                "        }\n" +
-                "        \n" +
-                "        function showResult(text, isSuccess) {\n" +
-                "            const bar = document.getElementById('top-status-bar');\n" +
-                "            const spinner = document.getElementById('status-spinner');\n" +
-                "            const textEl = document.getElementById('status-text');\n" +
-                "            bar.className = 'status-bar ' + (isSuccess ? 'success' : 'error');\n" +
-                "            spinner.style.display = 'none';\n" +
-                "            textEl.textContent = text;\n" +
-                "        }\n" +
-                "        \n" +
-                "        function refreshStatus() {\n" +
-                "            fetch('/api/status')\n" +
-                "                .then(r => r.json())\n" +
-                "                .then(data => {\n" +
-                "                    document.getElementById('pairing-status').innerHTML = data.isPaired ? \n" +
-                "                        '<span class=\"status good\">✓ Paired</span>' : \n" +
-                "                        '<span class=\"status bad\">✗ Not paired</span>';\n" +
-                "                    document.getElementById('port-status').innerHTML = data.adb5555Available ? \n" +
-                "                        '<span class=\"status good\">✓ Available</span>' : \n" +
-                "                        '<span class=\"status bad\">✗ Not available</span>';\n" +
-                "                    document.getElementById('last-status').textContent = data.lastStatus;\n" +
-                "                    document.getElementById('current-port').textContent = (data.currentPort === -1) ? 'NONE' : data.currentPort;\n" +
-                "                    \n" +
-                "                    const portInput = document.getElementById('target-port-input');\n" +
-                "                    if (document.activeElement !== portInput) {\n" +
-                "                        portInput.value = data.targetPort;\n" +
-                "                    }\n" +
-                "                    \n" +
-                "                    if (data.isPaired) {\n" +
-                "                        document.getElementById('pairing-card').style.display = 'none';\n" +
-                "                        document.getElementById('paired-card').style.display = 'block';\n" +
-                "                    } else {\n" +
-                "                        document.getElementById('pairing-card').style.display = 'block';\n" +
-                "                        document.getElementById('paired-card').style.display = 'none';\n" +
-                "                    }\n" +
-                "                    \n" +
-                "                    if (data.adb5555Available) {\n" +
-                "                        document.getElementById('switch-card').style.display = 'none';\n" +
-                "                    } else {\n" +
-                "                        document.getElementById('switch-card').style.display = 'block';\n" +
-                "                    }\n" +
-                "                });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function saveTargetPort() {\n" +
-                "            const port = document.getElementById('target-port-input').value;\n" +
-                "            const successDiv = document.getElementById('port-success');\n" +
-                "            const errorDiv = document.getElementById('port-error');\n" +
-                "            \n" +
-                "            successDiv.style.display = 'none';\n" +
-                "            errorDiv.style.display = 'none';\n" +
-                "            showActivity('Saving target port...');\n" +
-                "            \n" +
-                "            fetch('/api/port', {\n" +
-                "                method: 'POST',\n" +
-                "                headers: {'Content-Type': 'application/x-www-form-urlencoded'},\n" +
-                "                body: 'port=' + port\n" +
-                "            })\n" +
-                "            .then(r => r.json())\n" +
-                "            .then(data => {\n" +
-                "                if (data.success) {\n" +
-                "                    successDiv.textContent = data.message;\n" +
-                "                    successDiv.style.display = 'block';\n" +
-                "                    showResult(data.message, true);\n" +
-                "                    setTimeout(() => { successDiv.style.display = 'none'; }, 3000);\n" +
-                "                    refreshStatus();\n" +
-                "                } else {\n" +
-                "                    errorDiv.textContent = data.error || 'Failed to update port';\n" +
-                "                    errorDiv.style.display = 'block';\n" +
-                "                    showResult(data.error || 'Failed to update port', false);\n" +
-                "                }\n" +
-                "            })\n" +
-                "            .catch(e => {\n" +
-                "                errorDiv.textContent = 'Error: ' + e.message;\n" +
-                "                errorDiv.style.display = 'block';\n" +
-                "                showResult('Error: ' + e.message, false);\n" +
-                "            });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function saveAndSwitchPort() {\n" +
-                "            const port = document.getElementById('target-port-input').value;\n" +
-                "            const successDiv = document.getElementById('port-success');\n" +
-                "            const errorDiv = document.getElementById('port-error');\n" +
-                "            \n" +
-                "            successDiv.style.display = 'none';\n" +
-                "            errorDiv.style.display = 'none';\n" +
-                "            showActivity('Saving port and switching...');\n" +
-                "            \n" +
-                "            fetch('/api/port', {\n" +
-                "                method: 'POST',\n" +
-                "                headers: {'Content-Type': 'application/x-www-form-urlencoded'},\n" +
-                "                body: 'port=' + port\n" +
-                "            })\n" +
-                "            .then(r => r.json())\n" +
-                "            .then(data => {\n" +
-                "                if (data.success) {\n" +
-                "                    return fetch('/api/switch');\n" +
-                "                } else {\n" +
-                "                    throw new Error(data.error || 'Failed to update port');\n" +
-                "                }\n" +
-                "            })\n" +
-                "            .then(r => r.json())\n" +
-                "            .then(data => {\n" +
-                "                successDiv.textContent = 'Port saved and switch initiated! Check logs below.';\n" +
-                "                successDiv.style.display = 'block';\n" +
-                "                showResult('Port saved and switch initiated successfully!', true);\n" +
-                "                setTimeout(() => { successDiv.style.display = 'none'; }, 4000);\n" +
-                "                refreshStatus();\n" +
-                "                refreshLogs();\n" +
-                "            })\n" +
-                "            .catch(e => {\n" +
-                "                errorDiv.textContent = 'Error: ' + e.message;\n" +
-                "                errorDiv.style.display = 'block';\n" +
-                "                showResult('Error: ' + e.message, false);\n" +
-                "            });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function toggleWebServer(enable) {\n" +
-                "            if (!enable && !confirm('Are you sure you want to disable the web server? Once disabled, you will need to restart the app or use another method to access configuration settings.')) {\n" +
-                "                return;\n" +
-                "            }\n" +
-                "            \n" +
-                "            const successDiv = document.getElementById('web-server-success');\n" +
-                "            const errorDiv = document.getElementById('web-server-error');\n" +
-                "            \n" +
-                "            successDiv.style.display = 'none';\n" +
-                "            errorDiv.style.display = 'none';\n" +
-                "            showActivity('Updating web server setting...');\n" +
-                "            \n" +
-                "            fetch('/api/webserver', {\n" +
-                "                method: 'POST',\n" +
-                "                headers: {'Content-Type': 'application/x-www-form-urlencoded'},\n" +
-                "                body: 'enabled=' + enable\n" +
-                "            })\n" +
-                "            .then(r => r.json())\n" +
-                "            .then(data => {\n" +
-                "                if (data.success) {\n" +
-                "                    successDiv.textContent = data.message;\n" +
-                "                    successDiv.style.display = 'block';\n" +
-                "                    showResult(data.message, true);\n" +
-                "                } else {\n" +
-                "                    errorDiv.textContent = data.error || 'Failed to update setting';\n" +
-                "                    errorDiv.style.display = 'block';\n" +
-                "                    showResult(data.error || 'Failed', false);\n" +
-                "                }\n" +
-                "            })\n" +
-                "            .catch(e => {\n" +
-                "                successDiv.textContent = 'Web server setting updated. If disabled, connection will close shortly.';\n" +
-                "                successDiv.style.display = 'block';\n" +
-                "                showResult('Web server setting updated', true);\n" +
-                "            });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function refreshLogs() {\n" +
-                "            fetch('/api/logs')\n" +
-                "                .then(r => r.json())\n" +
-                "                .then(data => {\n" +
-                "                    const container = document.getElementById('logs-container');\n" +
-                "                    const wasScrolledToBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 1;\n" +
-                "                    container.textContent = data.logs || 'No logs available';\n" +
-                "                    if (wasScrolledToBottom) {\n" +
-                "                        container.scrollTop = container.scrollHeight;\n" +
-                "                    }\n" +
-                "                })\n" +
-                "                .catch(e => {\n" +
-                "                    document.getElementById('logs-container').textContent = 'Error loading logs: ' + e.message;\n" +
-                "                });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function copyLogs() {\n" +
-                "            const logs = document.getElementById('logs-container').textContent;\n" +
-                "            \n" +
-                "            if (navigator.clipboard && navigator.clipboard.writeText) {\n" +
-                "                navigator.clipboard.writeText(logs).then(() => {\n" +
-                "                    const btn = event.target;\n" +
-                "                    const originalText = btn.textContent;\n" +
-                "                    btn.textContent = '✓ Copied!';\n" +
-                "                    setTimeout(() => { btn.textContent = originalText; }, 2000);\n" +
-                "                }).catch(e => {\n" +
-                "                    copyLogsViaTextarea(logs, event.target);\n" +
-                "                });\n" +
-                "            } else {\n" +
-                "                copyLogsViaTextarea(logs, event.target);\n" +
-                "            }\n" +
-                "        }\n" +
-                "        \n" +
-                "        function copyLogsViaTextarea(text, btn) {\n" +
-                "            const textarea = document.createElement('textarea');\n" +
-                "            textarea.value = text;\n" +
-                "            document.body.appendChild(textarea);\n" +
-                "            textarea.select();\n" +
-                "            document.execCommand('copy');\n" +
-                "            document.body.removeChild(textarea);\n" +
-                "            \n" +
-                "            const originalText = btn.textContent;\n" +
-                "            btn.textContent = '✓ Copied!';\n" +
-                "            setTimeout(() => { btn.textContent = originalText; }, 2000);\n" +
-                "        }\n" +
-                "        \n" +
-                "        function resetPairing() {\n" +
-                "            const successDiv = document.getElementById('reset-success');\n" +
-                "            const errorDiv = document.getElementById('reset-error');\n" +
-                "            \n" +
-                "            if (confirm('Are you sure you want to reset pairing? You will need to pair again.')) {\n" +
-                "                showActivity('Resetting pairing credentials...');\n" +
-                "                fetch('/api/reset', {\n" +
-                "                    method: 'POST'\n" +
-                "                })\n" +
-                "                .then(r => r.json())\n" +
-                "                .then(data => {\n" +
-                "                    if (data.success) {\n" +
-                "                        successDiv.textContent = data.message;\n" +
-                "                        successDiv.style.display = 'block';\n" +
-                "                        errorDiv.style.display = 'none';\n" +
-                "                        showResult(data.message, true);\n" +
-                "                        setTimeout(() => {\n" +
-                "                            successDiv.style.display = 'none';\n" +
-                "                            refreshStatus();\n" +
-                "                        }, 3000);\n" +
-                "                    } else {\n" +
-                "                        errorDiv.textContent = 'Reset failed: ' + (data.error || 'Unknown error');\n" +
-                "                        errorDiv.style.display = 'block';\n" +
-                "                        successDiv.style.display = 'none';\n" +
-                "                        showResult('Reset failed', false);\n" +
-                "                    }\n" +
-                "                })\n" +
-                "                .catch(e => {\n" +
-                "                    errorDiv.textContent = 'Error: ' + e.message;\n" +
-                "                    errorDiv.style.display = 'block';\n" +
-                "                    successDiv.style.display = 'none';\n" +
-                "                    showResult('Error: ' + e.message, false);\n" +
-                "                });\n" +
-                "            }\n" +
-                "        }\n" +
-                "        \n" +
-                "        function pairDevice() {\n" +
-                "            const port = document.getElementById('pair-port').value;\n" +
-                "            const code = document.getElementById('pair-code').value;\n" +
-                "            const successDiv = document.getElementById('pair-success');\n" +
-                "            const errorDiv = document.getElementById('pair-error');\n" +
-                "            \n" +
-                "            successDiv.style.display = 'none';\n" +
-                "            errorDiv.style.display = 'none';\n" +
-                "            showActivity('Pairing device and requesting self-grant permissions...');\n" +
-                "            \n" +
-                "            fetch('/api/pair', {\n" +
-                "                method: 'POST',\n" +
-                "                headers: {'Content-Type': 'application/x-www-form-urlencoded'},\n" +
-                "                body: 'port=' + port + '&code=' + code\n" +
-                "            })\n" +
-                "            .then(r => r.json())\n" +
-                "            .then(data => {\n" +
-                "                if (data.success) {\n" +
-                "                    successDiv.textContent = data.message;\n" +
-                "                    successDiv.style.display = 'block';\n" +
-                "                    showResult(data.message, true);\n" +
-                "                    setTimeout(refreshStatus, 2000);\n" +
-                "                } else {\n" +
-                "                    errorDiv.textContent = data.error || 'Pairing failed';\n" +
-                "                    errorDiv.style.display = 'block';\n" +
-                "                    showResult(data.error || 'Pairing failed', false);\n" +
-                "                }\n" +
-                "            })\n" +
-                "            .catch(e => {\n" +
-                "                errorDiv.textContent = 'Error: ' + e.message;\n" +
-                "                errorDiv.style.display = 'block';\n" +
-                "                showResult('Error: ' + e.message, false);\n" +
-                "            });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function switchPort() {\n" +
-                "            const infoDiv = document.getElementById('switch-info');\n" +
-                "            showActivity('Switching ADB target port...');\n" +
-                "            \n" +
-                "            fetch('/api/switch')\n" +
-                "                .then(r => r.json())\n" +
-                "                .then(data => {\n" +
-                "                    infoDiv.textContent = data.message;\n" +
-                "                    infoDiv.style.display = 'block';\n" +
-                "                    showResult('Port switch initiated successfully!', true);\n" +
-                "                    setTimeout(() => {\n" +
-                "                        infoDiv.style.display = 'none';\n" +
-                "                        refreshStatus();\n" +
-                "                        refreshLogs();\n" +
-                "                    }, 5000);\n" +
-                "                })\n" +
-                "                .catch(e => {\n" +
-                "                    showResult('Switch failed: ' + e.message, false);\n" +
-                "                });\n" +
-                "        }\n" +
-                "        \n" +
-                "        function runTest() {\n" +
-                "            const infoDiv = document.getElementById('test-info');\n" +
-                "            showActivity('Running boot configuration test...');\n" +
-                "            \n" +
-                "            fetch('/api/test')\n" +
-                "                .then(r => r.json())\n" +
-                "                .then(data => {\n" +
-                "                    infoDiv.textContent = data.message;\n" +
-                "                    infoDiv.style.display = 'block';\n" +
-                "                    showResult('Test sequence started successfully!', true);\n" +
-                "                    setTimeout(() => {\n" +
-                "                        infoDiv.style.display = 'none';\n" +
-                "                        refreshLogs();\n" +
-                "                    }, 3000);\n" +
-                "                })\n" +
-                "                .catch(e => {\n" +
-                "                    showResult('Test failed: ' + e.message, false);\n" +
-                "                });\n" +
-                "        }\n" +
-                "        \n" +
-                "        document.addEventListener('DOMContentLoaded', function() {\n" +
-                "            const logsContainer = document.getElementById('logs-container');\n" +
-                "            const pausedIndicator = document.getElementById('paused-indicator');\n" +
-                "            \n" +
-                "            logsContainer.addEventListener('mousedown', function() {\n" +
-                "                autoRefreshPaused = true;\n" +
-                "                pausedIndicator.style.display = 'inline';\n" +
-                "                clearInterval(logsRefreshInterval);\n" +
-                "            });\n" +
-                "            \n" +
-                "            document.addEventListener('mouseup', function() {\n" +
-                "                setTimeout(() => {\n" +
-                "                    if (window.getSelection().toString().length === 0) {\n" +
-                "                        autoRefreshPaused = false;\n" +
-                "                        pausedIndicator.style.display = 'none';\n" +
-                "                        startLogsAutoRefresh();\n" +
-                "                    }\n" +
-                "                }, 100);\n" +
-                "            });\n" +
-                "        });\n" +
-                "        \n" +
-                "        function startLogsAutoRefresh() {\n" +
-                "            if (!autoRefreshPaused) {\n" +
-                "                logsRefreshInterval = setInterval(() => {\n" +
-                "                    if (!autoRefreshPaused) {\n" +
-                "                        refreshLogs();\n" +
-                "                    }\n" +
-                "                }, 3000);\n" +
-                "            }\n" +
-                "        }\n" +
-                "        \n" +
-                "        refreshStatus();\n" +
-                "        refreshLogs();\n" +
-                "        \n" +
-                "        setInterval(refreshStatus, 5000);\n" +
-                "        startLogsAutoRefresh();\n" +
-                "    </script>\n" +
-                "</body>\n" +
-                "</html>";
+        try {
+            return readAsset("web/index.html").replace("{{deviceIP}}", getDeviceIP());
+        } catch (IOException e) {
+            Log.e(TAG, "Web UI page could not be loaded", e);
+            return "<!DOCTYPE html><html><body>Web UI assets could not be loaded.</body></html>";
+        }
     }
 }
