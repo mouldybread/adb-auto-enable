@@ -34,6 +34,8 @@ public class AdbConfigService extends Service {
     private static final int WEB_SERVER_PORT = 9093;
     private static final long TARGET_PORT_VERIFY_TIMEOUT_MS = 15000;
     private static final long WIRELESS_DEBUGGING_VERIFY_DELAY_MS = 3000;
+    private static final long FAILED_ATTEMPT_PORT_WAIT_MS = 5000;
+    private static final long FAILED_ATTEMPT_PORT_POLL_MS = 500;
 
     private WebServer webServer;
     private volatile boolean isConfiguring = false;
@@ -162,6 +164,8 @@ public class AdbConfigService extends Service {
 
                 isConfiguring = true;
                 setPortState(PortState.DISCOVERING);
+                // The previous boot's result must not stay on screen as if it were this run's.
+                updateStatus("Boot configuration starting...");
 
                 // Run configuration in background thread
                 new Thread(() -> {
@@ -328,6 +332,11 @@ public class AdbConfigService extends Service {
             setPortState(PortState.DISCOVERING);
 
             boolean success = configureAdb();
+            if (!success) {
+                // A failed attempt does not mean the target port is closed: it may have been
+                // open all along, or opened just after the attempt gave up on it.
+                success = recoverIfTargetPortAnswers(attempt);
+            }
             if (success) {
                 Log.i(TAG, "Configuration successful on attempt " + attempt);
                 return;
@@ -348,8 +357,44 @@ public class AdbConfigService extends Service {
 
         Log.e(TAG, "All " + MAX_RETRY_ATTEMPTS + " attempts failed");
         setPortState(PortState.FAILED);
-        updateStatus("Failed after " + MAX_RETRY_ATTEMPTS + " attempts");
-        updateNotification("Failed after " + MAX_RETRY_ATTEMPTS + " attempts");
+        // The last attempt left its reason in the status; keep it in the final message.
+        String finalStatus = BootStatusText.failedAfter(MAX_RETRY_ATTEMPTS,
+                getPrefs().getString(KEY_LAST_STATUS, null));
+        updateStatus(finalStatus);
+        updateNotification(finalStatus);
+    }
+
+    /**
+     * Called after a failed attempt. With port switching on, the goal is ADB on the target port,
+     * so if that port answers the run is done: the retries would only run tcpip again and
+     * restart adbd. The status keeps the reason the attempt reported. With port switching off
+     * the target port is not the goal, so nothing is checked.
+     */
+    private boolean recoverIfTargetPortAnswers(int attempt) {
+        if (!isPortSwitchEnabled()) return false;
+
+        int targetPort = getTargetPort();
+        String deviceIp = getDeviceIP();
+        if ("0.0.0.0".equals(deviceIp)) deviceIp = null;
+        String attemptStatus = getPrefs().getString(KEY_LAST_STATUS, null);
+
+        try {
+            if (!AttemptRecovery.targetAnswers(deviceIp, targetPort, this::isTcpPortOpen,
+                    SystemClock::elapsedRealtime, millis -> Thread.sleep(millis),
+                    FAILED_ATTEMPT_PORT_WAIT_MS, FAILED_ATTEMPT_PORT_POLL_MS)) {
+                return false;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+
+        Log.i(TAG, "Attempt " + attempt + " reported \"" + attemptStatus + "\" but target port "
+                + targetPort + " answers; treating ADB as configured");
+        setPortState(PortState.SWITCHED, targetPort);
+        updateStatus(BootStatusText.targetPortAvailable(targetPort, attemptStatus));
+        updateNotification("Success - ADB on port " + targetPort);
+        return true;
     }
 
     private boolean configureAdb() {
