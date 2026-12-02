@@ -1,9 +1,12 @@
 package com.tpn.adbautoenable;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -49,6 +52,28 @@ public class MainActivity extends Activity {
         urlText.setTextColor(0xFF2196F3);
         urlText.setText("http://" + getLocalIpAddress() + ":" + WEB_PORT);
 
+        // Access code needed to open the web interface or call the API
+        AccessControl access = PrefsAccessStore.forContext(this);
+
+        TextView codeLabel = new TextView(this);
+        codeLabel.setTextSize(16);
+        codeLabel.setText("\nAccess code for the web interface and API:");
+
+        TextView codeText = new TextView(this);
+        codeText.setTextSize(28);
+        codeText.setTypeface(Typeface.MONOSPACE);
+        codeText.setText(formatCode(access.getOrCreateCode()));
+
+        Button newCodeButton = new Button(this);
+        newCodeButton.setText("Generate new code");
+        newCodeButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Generate a new access code?")
+                .setMessage("Every browser and script using the current code will be logged out.")
+                .setPositiveButton("Generate", (dialog, which) ->
+                        codeText.setText(formatCode(access.regenerateCode())))
+                .setNegativeButton("Cancel", null)
+                .show());
+
         // Native On-Device Toggle Switch for Web Server
         Switch webServerSwitch = new Switch(this);
         webServerSwitch.setTextSize(16);
@@ -79,16 +104,23 @@ public class MainActivity extends Activity {
                 prefs.edit().putBoolean("switch_port_enabled", isChecked).apply());
 
         TextView instructionText = new TextView(this);
-        instructionText.setText("\nOpen this URL in your browser to configure pairing, target ports, and manage the app.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
+        instructionText.setText("\nOpen this URL in your browser and enter the access code to configure pairing, target ports, and manage the app.\n\nGenerating a new code logs out every browser and script that used the old one.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
 
         layout.addView(titleText);
         layout.addView(statusText);
         layout.addView(urlText);
+        layout.addView(codeLabel);
+        layout.addView(codeText);
+        layout.addView(newCodeButton);
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
         layout.addView(instructionText);
 
         setContentView(layout);
+    }
+
+    private static String formatCode(String code) {
+        return code.substring(0, 3) + " " + code.substring(3);
     }
 
     private String getLocalIpAddress() {

@@ -24,13 +24,31 @@ public class WebServer extends NanoHTTPD {
     private static final String KEY_TARGET_PORT = "target_port";
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
 
+    private static final String COOKIE_NAME = "adb_session";
+    private static final long SESSION_MAX_AGE_SECONDS = 365L * 24 * 60 * 60;
+
+    private static final Response.IStatus TOO_MANY_REQUESTS = new Response.IStatus() {
+        @Override
+        public int getRequestStatus() {
+            return 429;
+        }
+
+        @Override
+        public String getDescription() {
+            return "429 Too Many Requests";
+        }
+    };
+
     private final Context context;
     private final AdbHelper adbHelper;
+    private final AccessControl access;
 
     public WebServer(Context context, int port) {
         super(port);
         this.context = context;
         this.adbHelper = new AdbHelper(context);
+        this.access = PrefsAccessStore.forContext(context);
+        this.access.getOrCreateCode();
     }
 
     private SharedPreferences getPrefs() {
@@ -42,10 +60,27 @@ public class WebServer extends NanoHTTPD {
         String uri = session.getUri();
         Method method = session.getMethod();
 
-        if (uri.startsWith("/api/")) {
-            return serveApi(uri, method, session);
+        // Reachable without the access code: the login endpoint and the files the login page needs.
+        if (uri.equals("/api/login")) {
+            return method == Method.POST ? handleLogin(session) : methodNotAllowed("POST");
         } else if (uri.equals("/style.css")) {
             return serveAsset("web/style.css", "text/css; charset=utf-8");
+        } else if (uri.equals("/login.js")) {
+            return serveAsset("web/login.js", "application/javascript; charset=utf-8");
+        } else if (uri.equals("/session.js")) {
+            return serveAsset("web/session.js", "application/javascript; charset=utf-8");
+        }
+
+        AccessControl.Result auth = authenticate(session);
+        if (auth.outcome != AccessControl.Outcome.OK) {
+            if (uri.startsWith("/api/") || uri.equals("/app.js")) {
+                return authFailure(auth);
+            }
+            return newFixedLengthResponse(getLoginHTML());
+        }
+
+        if (uri.startsWith("/api/")) {
+            return serveApi(uri, method, session);
         } else if (uri.equals("/app.js")) {
             return serveAsset("web/app.js", "application/javascript; charset=utf-8");
         } else {
@@ -73,12 +108,14 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleToggleWebServer(session) : methodNotAllowed("POST");
             case "/api/switchport":
                 return method == Method.POST ? handleToggleSwitchPort(session) : methodNotAllowed("POST");
+            case "/api/logout":
+                return method == Method.POST ? handleLogout(session) : methodNotAllowed("POST");
             default:
                 return jsonResponse(Response.Status.NOT_FOUND, ApiJson.error("Unknown endpoint: " + uri));
         }
     }
 
-    private Response jsonResponse(Response.Status status, String json) {
+    private Response jsonResponse(Response.IStatus status, String json) {
         return newFixedLengthResponse(status, "application/json", json);
     }
 
@@ -93,6 +130,94 @@ public class WebServer extends NanoHTTPD {
         List<String> values = params.get(name);
         return (values != null && !values.isEmpty()) ? values.get(0) : null;
     }
+
+    // ---- Access control -------------------------------------------------------------------
+
+    private static String readCookie(String header, String name) {
+        if (header == null) {
+            return null;
+        }
+        for (String part : header.split(";")) {
+            String trimmed = part.trim();
+            if (trimmed.startsWith(name + "=")) {
+                return trimmed.substring(name.length() + 1);
+            }
+        }
+        return null;
+    }
+
+    private static String sessionCookie(String value, long maxAgeSeconds) {
+        return COOKIE_NAME + "=" + value + "; Max-Age=" + maxAgeSeconds + "; Path=/; HttpOnly; SameSite=Strict";
+    }
+
+    private static String clientIp(IHTTPSession session) {
+        String ip = session.getRemoteIpAddress();
+        return ip == null ? "unknown" : ip;
+    }
+
+    /** A valid session cookie wins; otherwise an X-Access-Code header is checked (and rate limited). */
+    private AccessControl.Result authenticate(IHTTPSession session) {
+        Map<String, String> headers = session.getHeaders();
+        String token = readCookie(headers.get("cookie"), COOKIE_NAME);
+        if (token != null && access.isValidSession(token)) {
+            return AccessControl.Result.of(AccessControl.Outcome.OK);
+        }
+        String code = headers.get("x-access-code");
+        if (code == null) {
+            return AccessControl.Result.of(AccessControl.Outcome.MISSING);
+        }
+        return access.checkCode(clientIp(session), code);
+    }
+
+    private Response authFailure(AccessControl.Result result) {
+        Response response;
+        if (result.outcome == AccessControl.Outcome.LOCKED) {
+            response = jsonResponse(TOO_MANY_REQUESTS, ApiJson.error(
+                    "Too many attempts. Try again in " + result.retryAfterSeconds + " seconds."));
+            response.addHeader("Retry-After", Long.toString(result.retryAfterSeconds));
+        } else if (result.outcome == AccessControl.Outcome.WRONG_CODE) {
+            response = jsonResponse(Response.Status.UNAUTHORIZED, ApiJson.error("Wrong access code."));
+        } else {
+            response = jsonResponse(Response.Status.UNAUTHORIZED, ApiJson.error(
+                    "Access code required. Log in with POST /api/login or send the X-Access-Code header."));
+        }
+        // The request body may be unread, so do not reuse the connection.
+        response.closeConnection(true);
+        return response;
+    }
+
+    private Response handleLogin(IHTTPSession session) {
+        try {
+            Map<String, String> files = new HashMap<>();
+            session.parseBody(files);
+            String code = firstParam(session.getParameters(), "code");
+
+            AccessControl.Result result = access.checkCode(clientIp(session), code);
+            if (result.outcome != AccessControl.Outcome.OK) {
+                Log.i(TAG, "Web API: Login refused (" + result.outcome + ")");
+                return authFailure(result);
+            }
+
+            String token = access.issueSession();
+            Log.i(TAG, "Web API: Login succeeded");
+            Response response = jsonResponse(Response.Status.OK, ApiJson.success("Logged in"));
+            response.addHeader("Set-Cookie", sessionCookie(token, SESSION_MAX_AGE_SECONDS));
+            return response;
+        } catch (Exception e) {
+            Log.e(TAG, "Web API: Login error", e);
+            return jsonResponse(Response.Status.INTERNAL_ERROR, ApiJson.error(e.getMessage()));
+        }
+    }
+
+    private Response handleLogout(IHTTPSession session) {
+        String token = readCookie(session.getHeaders().get("cookie"), COOKIE_NAME);
+        access.revokeSession(token);
+        Response response = jsonResponse(Response.Status.OK, ApiJson.success("Logged out"));
+        response.addHeader("Set-Cookie", sessionCookie("", 0));
+        return response;
+    }
+
+    // ---- Endpoints ------------------------------------------------------------------------
 
     private Response handleToggleWebServer(IHTTPSession session) {
         try {
@@ -506,6 +631,15 @@ public class WebServer extends NanoHTTPD {
         } catch (IOException e) {
             Log.e(TAG, "Web UI page could not be loaded", e);
             return "<!DOCTYPE html><html><body>Web UI assets could not be loaded.</body></html>";
+        }
+    }
+
+    private String getLoginHTML() {
+        try {
+            return readAsset("web/login.html");
+        } catch (IOException e) {
+            Log.e(TAG, "Login page could not be loaded", e);
+            return "<!DOCTYPE html><html><body>Login page could not be loaded.</body></html>";
         }
     }
 }
