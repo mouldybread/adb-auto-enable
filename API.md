@@ -63,7 +63,7 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 
 | Status | Meaning |
 |---|---|
-| `200` | Success. `/api/switch` also answers `200` with `"success":false` when port switching is turned off |
+| `200` | Success. `/api/switch` also answers `200` with `"success":false` when port switching is turned off, or when another port configuration is already running |
 | `400` | Missing or invalid input |
 | `401` | No code, a wrong code, or a session that is no longer valid |
 | `403` | Refused `Host` or `Origin` |
@@ -118,6 +118,26 @@ Returns the current state.
 | `targetPort` | number | Configured target port |
 | `webServerEnabled` | boolean | Stored web server setting |
 | `switchPortEnabled` | boolean | Whether port switching is on |
+| `portState` | string | How the last port configuration run is going or ended. One of the values below |
+| `lastKnownPort` | number | The last port ADB was known to be on, or `-1` if none: the Wireless Debugging port once it is found, the target port once the switch to it is verified. It is not checked for reachability |
+
+`portState` is one of:
+
+| Value | Meaning |
+|---|---|
+| `unknown` | Nothing has run since install, or a run was started and never finished (see below) |
+| `discovering` | The boot configuration, or a manual switch, is running. A port may not have been found yet |
+| `discovered` | A Wireless Debugging port was found. This is the final state when port switching is off |
+| `switched` | ADB was switched to the target port and the target port accepted connections |
+| `failed` | The last run ended without success: no port was found, the switch failed, or the target port did not come up |
+
+A `discovering` state that has not been refreshed for 2 minutes, or that was left by a previous boot, is reported as `unknown`, so a service that was killed mid-run does not look busy forever.
+
+`currentPort` says what is reachable now. `portState` says how the last run ended. They can disagree: after a manual switch that could not find a port again, `portState` is `failed` while `currentPort` may still be the target port. Trust `currentPort` for "can I connect", and `portState` for "what happened".
+
+`lastStatus` only describes the last boot configuration run. A manual switch with `/api/switch` updates `portState` and `lastKnownPort` but not `lastStatus`, so afterwards they can describe different runs. For example, `lastStatus` can still report a boot with port switching off while `portState` is `switched`.
+
+With port switching off, the boot configuration still looks up the Wireless Debugging port, for display only. It never switches the port and never changes whether the boot counts as successful. `portState` ends as `discovered` with that port in `lastKnownPort`, or as `failed` if none was found.
 
 ```bash
 curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
@@ -159,7 +179,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip
 
 ### `POST /api/switch`
 
-Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result. When port switching is turned off it does nothing and returns `"success":false`.
+Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result: `portState` becomes `switched` once the target port accepts connections, or `failed`. When port switching is turned off it does nothing and returns `"success":false`. It also returns `"success":false` without starting when the boot configuration or another switch is still running.
 
 ```bash
 curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
@@ -167,7 +187,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
 
 ### `POST /api/test`
 
-Starts the boot configuration sequence in the background and returns immediately.
+Starts the boot configuration sequence in the background and returns immediately. If the boot configuration or a manual switch is already running, the request is ignored and only noted in the log.
 
 ```bash
 curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/test
@@ -200,6 +220,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:
 - `/api/webserver` used to treat a missing `enabled` field as `true` and now returns `400`.
 - Wrong methods return `405` and unknown API paths return a JSON `404`, where they used to return the web page.
 - Requests with another `Host`, a cross-origin `Origin`, or a body of 1024 bytes or more are refused.
+- `/api/status` has two new fields, `portState` and `lastKnownPort`. `currentPort` is unchanged.
 
 ## Limitations
 

@@ -155,24 +155,35 @@ public class AdbConfigService extends Service {
                     Log.w(TAG, "Configuration already in progress, ignoring duplicate request");
                     return START_STICKY;
                 }
+                if (!PortConfigGuard.SHARED.tryStart(SystemClock.elapsedRealtime())) {
+                    Log.w(TAG, "A manual port switch is running, ignoring boot configuration request");
+                    return START_STICKY;
+                }
 
                 isConfiguring = true;
+                setPortState(PortState.DISCOVERING);
 
                 // Run configuration in background thread
                 new Thread(() -> {
                     try {
                         // Step 1: Wait for WiFi to be connected
                         waitForWifiConnection();
+                        // The state is re-stamped after each long wait so a slow boot is not
+                        // mistaken for a run that was killed.
+                        setPortState(PortState.DISCOVERING);
                         // Step 2: Wait for system to stabilize
                         waitForBootStabilization();
+                        setPortState(PortState.DISCOVERING);
                         // Step 3: Attempt configuration with retries
                         configureAdbWithRetries();
                     } catch (Exception e) {
                         Log.e(TAG, "Error in configuration thread", e);
+                        setPortState(PortState.FAILED);
                         updateStatus("Failed - " + e.getMessage());
                         updateNotification("Web server running - Boot config failed");
                     } finally {
                         isConfiguring = false;
+                        PortConfigGuard.SHARED.finish();
                     }
                     // Keep web server running
                     updateNotification("Web server running on port " + WEB_SERVER_PORT);
@@ -314,6 +325,7 @@ public class AdbConfigService extends Service {
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             Log.i(TAG, "Configuration attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
             updateNotification("Attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
+            setPortState(PortState.DISCOVERING);
 
             boolean success = configureAdb();
             if (success) {
@@ -328,12 +340,14 @@ public class AdbConfigService extends Service {
                     Thread.sleep(RETRY_DELAY_SECONDS * 1000);
                 } catch (InterruptedException e) {
                     Log.e(TAG, "Retry delay interrupted", e);
+                    setPortState(PortState.FAILED);
                     return;
                 }
             }
         }
 
         Log.e(TAG, "All " + MAX_RETRY_ATTEMPTS + " attempts failed");
+        setPortState(PortState.FAILED);
         updateStatus("Failed after " + MAX_RETRY_ATTEMPTS + " attempts");
         updateNotification("Failed after " + MAX_RETRY_ATTEMPTS + " attempts");
     }
@@ -358,9 +372,12 @@ public class AdbConfigService extends Service {
             prepareWirelessAdbStack();
 
             // Port switching is optional (#33). When it is off, enabling wireless
-            // debugging is the whole job: no discovery and no tcpip switch.
+            // debugging is the whole job: no tcpip switch. The port is still looked up
+            // afterwards, for display only.
             if (!isPortSwitchEnabled()) {
-                return verifyWirelessDebuggingEnabled();
+                boolean enabled = verifyWirelessDebuggingEnabled();
+                if (enabled) discoverPortForDisplay();
+                return enabled;
             }
 
             Log.i(TAG, "Step 2: Waiting for ADB service to start...");
@@ -401,6 +418,7 @@ public class AdbConfigService extends Service {
 
             Log.i(TAG, "Found ADB at " + endpoint);
             saveLastPort(endpoint.port);
+            setPortState(PortState.DISCOVERED, endpoint.port);
 
             int targetPort = getTargetPort();
             Log.i(TAG, "Step 4: Switching to port " + targetPort + "...");
@@ -429,6 +447,7 @@ public class AdbConfigService extends Service {
                     return false;
                 }
                 Log.i(TAG, "Successfully configured ADB at " + verifiedHost + ":" + targetPort + "!");
+                setPortState(PortState.SWITCHED, targetPort);
                 updateStatus("Success - ADB at " + verifiedHost + ":" + targetPort);
                 updateNotification("Success - ADB on port " + targetPort);
                 return true;
@@ -485,6 +504,31 @@ public class AdbConfigService extends Service {
         updateStatus("Failed - Android turned wireless debugging off");
         updateNotification("Failed - wireless debugging turned off");
         return false;
+    }
+
+    /**
+     * Display only. With port switching off nothing else looks for the wireless debugging
+     * port, so the web page would have no port to show. This never switches the port and
+     * never changes whether the boot configuration succeeded: the caller has already
+     * decided that, and any failure here is only recorded in the port state.
+     */
+    private void discoverPortForDisplay() {
+        try {
+            Log.i(TAG, "Port switching is off; looking up the wireless debugging port for display");
+            updateNotification("Looking for the wireless debugging port...");
+            AdbEndpoint endpoint = AdbDiscovery.discover(this);
+            if (endpoint != null) {
+                Log.i(TAG, "Wireless debugging port for display: " + endpoint);
+                saveLastPort(endpoint.port);
+                setPortState(PortState.DISCOVERED, endpoint.port);
+            } else {
+                Log.i(TAG, "No wireless debugging port found for display");
+                setPortState(PortState.FAILED);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Port lookup for display failed", e);
+            setPortState(PortState.FAILED);
+        }
     }
 
     /**
@@ -563,6 +607,14 @@ public class AdbConfigService extends Service {
 
     private void saveLastPort(int port) {
         getPrefs().edit().putInt(KEY_LAST_PORT, port).apply();
+    }
+
+    private void setPortState(PortState state) {
+        PortStateStore.set(getPrefs(), state);
+    }
+
+    private void setPortState(PortState state, int knownPort) {
+        PortStateStore.set(getPrefs(), state, knownPort);
     }
 
     private void createNotificationChannel() {

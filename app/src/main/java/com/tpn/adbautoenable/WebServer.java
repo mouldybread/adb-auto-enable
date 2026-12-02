@@ -2,6 +2,7 @@ package com.tpn.adbautoenable;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
 import java.io.BufferedReader;
@@ -25,6 +26,8 @@ public class WebServer extends NanoHTTPD {
     private static final String PREFS_NAME = "ADBAutoEnablePrefs";
     private static final String KEY_TARGET_PORT = "target_port";
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
+    private static final String KEY_LAST_PORT = "last_port";
+    private static final long TARGET_PORT_VERIFY_TIMEOUT_MS = 15000;
 
     private static final String COOKIE_NAME = "adb_session";
     private static final long SESSION_MAX_AGE_SECONDS = 365L * 24 * 60 * 60;
@@ -463,12 +466,15 @@ public class WebServer extends NanoHTTPD {
         int currentPort = getCurrentPort();
         boolean webServerEnabled = prefs.getBoolean("web_server_enabled", true);
         boolean switchPortEnabled = isPortSwitchEnabled();
+        PortState portState = PortStateStore.get(prefs);
+        int lastKnownPort = PortStateStore.knownPort(prefs);
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b}",
-                ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled
+                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d}",
+                ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled,
+                ApiJson.quote(portState.wire), lastKnownPort
         );
         Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);
@@ -577,30 +583,8 @@ public class WebServer extends NanoHTTPD {
     }
 
     private int getCurrentPort() {
-        int targetPort = getTargetPort();
-        String deviceIP = getDeviceIP();
-
-        // Check target port first
-        if (!deviceIP.equals("127.0.0.1") && checkSocket(deviceIP, targetPort)) {
-            return targetPort;
-        }
-        if (checkSocket("127.0.0.1", targetPort)) {
-            return targetPort;
-        }
-
-        // Check last known successful port if different from target
-        SharedPreferences prefs = getPrefs();
-        int lastPort = prefs.getInt("last_port", -1);
-        if (lastPort > 0 && lastPort != targetPort) {
-            if (!deviceIP.equals("127.0.0.1") && checkSocket(deviceIP, lastPort)) {
-                return lastPort;
-            }
-            if (checkSocket("127.0.0.1", lastPort)) {
-                return lastPort;
-            }
-        }
-
-        return -1;
+        return CurrentPortResolver.resolve(getDeviceIP(), getTargetPort(),
+                getPrefs().getInt(KEY_LAST_PORT, -1), this::checkSocket);
     }
 
     private boolean checkSocket(String host, int port) {
@@ -629,43 +613,81 @@ public class WebServer extends NanoHTTPD {
                     ApiJson.failure("Port switching is turned off in settings."));
         }
 
-        new Thread(() -> {
-            try {
-                Log.i(TAG, "Web API: Discovering ADB port...");
-                AdbEndpoint endpoint = discoverEndpoint();
+        // The boot flow and a manual switch must not run at the same time.
+        if (!PortConfigGuard.SHARED.tryStart(SystemClock.elapsedRealtime())) {
+            Log.i(TAG, "Web API: Port switch requested while another port configuration is running");
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.failure("A port configuration is already running. Try again when it finishes."));
+        }
 
-                if (endpoint == null) {
-                    Log.e(TAG, "Web API: Could not find ADB port");
-                    return;
-                }
-
-                int targetPort = getTargetPort();
-
-                Log.i(TAG, "Web API: Found ADB at " + endpoint + ", switching to target port " + targetPort + "...");
-
-                // Loopback first, then the resolved LAN host and local Wi-Fi/Ethernet
-                // addresses (Fixes #8, Fixes #21).
-                boolean success = false;
-                for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
-                    Log.i(TAG, "Web API: Switching via " + host + "...");
-                    success = adbHelper.switchToPort(host, endpoint.port, targetPort);
-                    if (success) break;
-                }
-
-                if (success) {
-                    Log.i(TAG, "Web API: Successfully switched to port " + targetPort);
-                } else {
-                    Log.e(TAG, "Web API: Failed to switch to port " + targetPort);
-                }
-
-            } catch (Exception e) {
-                Log.e(TAG, "Web API: Switch error", e);
-            }
-
-        }).start();
+        try {
+            new Thread(this::runSwitch).start();
+        } catch (RuntimeException e) {
+            PortConfigGuard.SHARED.finish();
+            return internalError("Switch error", e);
+        }
 
         return jsonResponse(Response.Status.OK,
                 ApiJson.success("Port switch started. Check logs below for status."));
+    }
+
+    /** Runs on its own thread, holding PortConfigGuard.SHARED, which it releases at the end. */
+    private void runSwitch() {
+        SharedPreferences prefs = getPrefs();
+        try {
+            PortStateStore.set(prefs, PortState.DISCOVERING);
+            Log.i(TAG, "Web API: Discovering ADB port...");
+            AdbEndpoint endpoint = discoverEndpoint();
+
+            if (endpoint == null) {
+                Log.e(TAG, "Web API: Could not find ADB port");
+                PortStateStore.set(prefs, PortState.FAILED);
+                return;
+            }
+
+            int targetPort = getTargetPort();
+
+            Log.i(TAG, "Web API: Found ADB at " + endpoint + ", switching to target port " + targetPort + "...");
+            prefs.edit().putInt(KEY_LAST_PORT, endpoint.port).apply();
+            PortStateStore.set(prefs, PortState.DISCOVERED, endpoint.port);
+
+            // Loopback first, then the resolved LAN host and local Wi-Fi/Ethernet
+            // addresses (Fixes #8, Fixes #21).
+            boolean success = false;
+            for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
+                Log.i(TAG, "Web API: Switching via " + host + "...");
+                success = adbHelper.switchToPort(host, endpoint.port, targetPort);
+                if (success) break;
+            }
+
+            if (success && waitForTargetPort(endpoint.host, targetPort)) {
+                Log.i(TAG, "Web API: Successfully switched to port " + targetPort);
+                PortStateStore.set(prefs, PortState.SWITCHED, targetPort);
+            } else {
+                Log.e(TAG, "Web API: Failed to switch to port " + targetPort
+                        + (success ? " (the port did not come up)" : ""));
+                PortStateStore.set(prefs, PortState.FAILED);
+            }
+
+        } catch (Exception e) {
+            Log.e(TAG, "Web API: Switch error", e);
+            PortStateStore.set(prefs, PortState.FAILED);
+        } finally {
+            PortConfigGuard.SHARED.finish();
+        }
+    }
+
+    /** Polls the target port on the candidate hosts until one answers or the deadline passes. */
+    private boolean waitForTargetPort(String resolvedHost, int targetPort) throws InterruptedException {
+        List<String> hosts = NetworkUtils.getAdbCandidateHosts(context, resolvedHost);
+        long deadline = SystemClock.elapsedRealtime() + TARGET_PORT_VERIFY_TIMEOUT_MS;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            for (String host : hosts) {
+                if (checkSocket(host, targetPort)) return true;
+            }
+            Thread.sleep(500);
+        }
+        return false;
     }
 
     private int getTargetPort() {
@@ -680,7 +702,7 @@ public class WebServer extends NanoHTTPD {
         AdbEndpoint endpoint = AdbDiscovery.discover(context);
         if (endpoint != null) return endpoint;
         Log.i(TAG, "mDNS discovery found nothing, falling back to port scan");
-        int cachedPort = getPrefs().getInt("last_port", -1);
+        int cachedPort = getPrefs().getInt(KEY_LAST_PORT, -1);
         return AdbPortScanner.find(context, cachedPort,
                 candidate -> adbHelper.connect(candidate.host, candidate.port));
     }
