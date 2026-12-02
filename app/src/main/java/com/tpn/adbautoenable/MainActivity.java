@@ -6,8 +6,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -39,30 +41,24 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(40, 40, 40, 40);
 
-        TextView titleText = new TextView(this);
-        titleText.setText("ADB Auto-Enable");
-        titleText.setTextSize(24);
-
-        TextView statusText = new TextView(this);
-        statusText.setTextSize(16);
-        statusText.setText("\nWeb interface running on:\n");
-
+        // The title bar already shows the app name, so the first line is the address of the web interface
         TextView urlText = new TextView(this);
-        urlText.setTextSize(18);
+        urlText.setTextSize(20);
         urlText.setTextColor(0xFF2196F3);
         urlText.setText("http://" + getLocalIpAddress() + ":" + WEB_PORT);
 
         // Access code needed to open the web interface or call the API
         AccessControl access = PrefsAccessStore.forContext(this);
 
-        TextView codeLabel = new TextView(this);
-        codeLabel.setTextSize(16);
-        codeLabel.setText("\nAccess code for the web interface and API:");
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        codeRow.setPadding(0, 30, 0, 0);
 
         TextView codeText = new TextView(this);
-        codeText.setTextSize(28);
+        codeText.setTextSize(24);
         codeText.setTypeface(Typeface.MONOSPACE);
-        codeText.setText(formatCode(access.getOrCreateCode()));
+        codeText.setText(accessCodeLine(access.getOrCreateCode()));
 
         Button newCodeButton = new Button(this);
         newCodeButton.setText("Generate new code");
@@ -70,9 +66,15 @@ public class MainActivity extends Activity {
                 .setTitle("Generate a new access code?")
                 .setMessage("Every browser and script using the current code will be logged out.")
                 .setPositiveButton("Generate", (dialog, which) ->
-                        codeText.setText(formatCode(access.regenerateCode())))
+                        codeText.setText(accessCodeLine(access.regenerateCode())))
                 .setNegativeButton("Cancel", null)
                 .show());
+
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        buttonParams.leftMargin = 40;
+        codeRow.addView(codeText);
+        codeRow.addView(newCodeButton, buttonParams);
 
         // Native On-Device Toggle Switch for Web Server
         Switch webServerSwitch = new Switch(this);
@@ -105,22 +107,27 @@ public class MainActivity extends Activity {
 
         TextView instructionText = new TextView(this);
         instructionText.setText("\nOpen this URL in your browser and enter the access code to configure pairing, target ports, and manage the app.\n\nGenerating a new code logs out every browser and script that used the old one.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
+        // Lets a remote's D-pad move focus here, so the screen scrolls down to the end of the text
+        instructionText.setFocusable(true);
 
-        layout.addView(titleText);
-        layout.addView(statusText);
         layout.addView(urlText);
-        layout.addView(codeLabel);
-        layout.addView(codeText);
-        layout.addView(newCodeButton);
+        layout.addView(codeRow);
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
         layout.addView(instructionText);
 
-        setContentView(layout);
+        // Scrollable, so nothing is cut off on small or low-resolution screens
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(layout);
+        setContentView(scrollView);
     }
 
     private static String formatCode(String code) {
         return code.substring(0, 3) + " " + code.substring(3);
+    }
+
+    private static String accessCodeLine(String code) {
+        return "Access Code: " + formatCode(code);
     }
 
     private String getLocalIpAddress() {
