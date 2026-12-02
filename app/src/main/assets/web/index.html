@@ -69,8 +69,6 @@
             <input type="number" id="pair-port" placeholder="Pairing Port" />
             <button onclick="pairDevice()">🔗 Pair Device</button>
         </div>
-        <div id="pair-success" class="success"></div>
-        <div id="pair-error" class="error"></div>
         <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>
     </div>
     
@@ -78,8 +76,6 @@
         <h2>✅ Device Paired</h2>
         <div class="instruction">Your device is successfully paired and ready to use!</div>
         <button onclick="resetPairing()" class="danger">🔄 Reset Pairing</button>
-        <div id="reset-success" class="success"></div>
-        <div id="reset-error" class="error"></div>
     </div>
     
     <div class="card" id="secure-settings-card" style="display:none">
@@ -98,8 +94,6 @@
             <div class="status-value" id="wireless-debugging-status">Loading...</div>
         </div>
         <button id="secure-settings-retry-button" onclick="retrySecureSettingsPermission()">🔑 Request Permission Again</button>
-        <div id="secure-settings-success" class="success"></div>
-        <div id="secure-settings-error" class="error"></div>
     </div>
     
     <div class="card" id="port-config-card">
@@ -113,8 +107,6 @@
             <button id="save-switch-button" onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
         </div>
         <div id="port-switch-off-note" class="info">Port switching is turned off, so Save &amp; Switch is disabled. Saving the port only stores it for when port switching is turned back on.</div>
-        <div id="port-success" class="success"></div>
-        <div id="port-error" class="error"></div>
     </div>
     
     <div class="card" id="switch-port-card">
@@ -128,8 +120,6 @@
         </div>
         <button id="switch-port-off-btn" onclick="toggleSwitchPort(false)" class="warning">⏸️ Turn Off Port Switching</button>
         <button id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">▶️ Turn On Port Switching</button>
-        <div id="switch-port-success" class="success"></div>
-        <div id="switch-port-error" class="error"></div>
     </div>
     
     <div class="card" id="switch-card">
@@ -138,7 +128,6 @@
             After pairing and enabling wireless debugging, switch ADB to your target port:
         </div>
         <button onclick="switchPort()">🔀 Switch Target Port Now</button>
-        <div id="switch-info" class="info"></div>
     </div>
     
     <div class="card">
@@ -148,8 +137,6 @@
         </div>
         <button onclick="toggleWebServer(false)" class="danger">🛑 Disable Web Server</button>
         <button onclick="toggleWebServer(true)" class="secondary">🟢 Enable Web Server</button>
-        <div id="web-server-success" class="success"></div>
-        <div id="web-server-error" class="error"></div>
     </div>
 
     <div class="card">
@@ -158,7 +145,6 @@
             Test the full boot configuration sequence:
         </div>
         <button onclick="runTest()">▶️ Run Test Now</button>
-        <div id="test-info" class="info"></div>
     </div>
     
     <div class="card">
