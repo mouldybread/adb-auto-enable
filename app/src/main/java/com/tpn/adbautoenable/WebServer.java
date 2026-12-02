@@ -22,6 +22,7 @@ public class WebServer extends NanoHTTPD {
     private static final String TAG = "ADBAutoEnable";
     private static final String PREFS_NAME = "ADBAutoEnablePrefs";
     private static final String KEY_TARGET_PORT = "target_port";
+    private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
 
     private final Context context;
     private final AdbHelper adbHelper;
@@ -57,6 +58,8 @@ public class WebServer extends NanoHTTPD {
             return handleReset();
         } else if (uri.equals("/api/webserver") && method == Method.POST) {
             return handleToggleWebServer(session);
+        } else if (uri.equals("/api/switchport") && method == Method.POST) {
+            return handleToggleSwitchPort(session);
         } else if (uri.equals("/style.css")) {
             return serveAsset("web/style.css", "text/css; charset=utf-8");
         } else if (uri.equals("/app.js")) {
@@ -99,6 +102,33 @@ public class WebServer extends NanoHTTPD {
                     "{\"success\":true,\"message\":\"Web server " + (enable ? "enabled" : "disabled (will stop shortly)") + "\"}");
         } catch (Exception e) {
             Log.e(TAG, "Web API: Toggle web server error", e);
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
+                    "{\"error\":\"" + e.getMessage() + "\"}");
+        }
+    }
+
+    private Response handleToggleSwitchPort(IHTTPSession session) {
+        try {
+            Map<String, String> files = new HashMap<>();
+            session.parseBody(files);
+            Map<String, List<String>> params = session.getParameters();
+            List<String> enabledList = params.get("enabled");
+            String enabledStr = (enabledList != null && !enabledList.isEmpty()) ? enabledList.get(0) : null;
+
+            if (!"true".equalsIgnoreCase(enabledStr) && !"false".equalsIgnoreCase(enabledStr)) {
+                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
+                        "{\"error\":\"enabled must be true or false\"}");
+            }
+
+            boolean enable = Boolean.parseBoolean(enabledStr);
+            getPrefs().edit().putBoolean(KEY_SWITCH_PORT_ENABLED, enable).apply();
+            Log.i(TAG, "Web API: Port switching set to " + enable);
+
+            return newFixedLengthResponse(Response.Status.OK, "application/json",
+                    "{\"success\":true,\"switchPortEnabled\":" + enable + ",\"message\":\"Port switching "
+                            + (enable ? "enabled" : "disabled") + "\"}");
+        } catch (Exception e) {
+            Log.e(TAG, "Web API: Toggle port switching error", e);
             return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json",
                     "{\"error\":\"" + e.getMessage() + "\"}");
         }
@@ -204,12 +234,13 @@ public class WebServer extends NanoHTTPD {
         int targetPort = getTargetPort();
         int currentPort = getCurrentPort();
         boolean webServerEnabled = prefs.getBoolean("web_server_enabled", true);
+        boolean switchPortEnabled = isPortSwitchEnabled();
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":\"%s\",\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b}",
-                lastStatus, currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled
+                "{\"lastStatus\":\"%s\",\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b}",
+                lastStatus, currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled
         );
         Log.d(TAG, "handleStatus() completed");
         return newFixedLengthResponse(Response.Status.OK, "application/json", json);
@@ -383,6 +414,12 @@ public class WebServer extends NanoHTTPD {
     }
 
     private Response handleSwitch() {
+        if (!isPortSwitchEnabled()) {
+            Log.i(TAG, "Web API: Port switch requested but port switching is turned off");
+            return newFixedLengthResponse(Response.Status.OK, "application/json",
+                    "{\"success\":false,\"message\":\"Port switching is turned off in settings.\"}");
+        }
+
         new Thread(() -> {
             try {
                 Log.i(TAG, "Web API: Discovering ADB port...");
@@ -424,6 +461,10 @@ public class WebServer extends NanoHTTPD {
 
     private int getTargetPort() {
         return getPrefs().getInt(KEY_TARGET_PORT, 5555);
+    }
+
+    private boolean isPortSwitchEnabled() {
+        return getPrefs().getBoolean(KEY_SWITCH_PORT_ENABLED, true);
     }
 
     private AdbEndpoint discoverEndpoint() {
