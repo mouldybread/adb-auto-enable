@@ -75,10 +75,26 @@
         <div>
             <input type="number" id="target-port-input" placeholder="Target Port" />
             <button onclick="saveTargetPort()" class="secondary">💾 Save Port</button>
-            <button onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
+            <button id="save-switch-button" onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
         </div>
+        <div id="port-switch-off-note" class="info">Port switching is turned off, so Save &amp; Switch is disabled. Saving the port only stores it for when port switching is turned back on.</div>
         <div id="port-success" class="success"></div>
         <div id="port-error" class="error"></div>
+    </div>
+    
+    <div class="card" id="switch-port-card">
+        <h2>🔀 Legacy ADB Port Switching</h2>
+        <div class="instruction">
+            When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone.
+        </div>
+        <div class="status-row">
+            <div class="status-label">Port switching:</div>
+            <div class="status-value" id="switch-port-status">Loading...</div>
+        </div>
+        <button id="switch-port-off-btn" onclick="toggleSwitchPort(false)" class="warning">⏸️ Turn Off Port Switching</button>
+        <button id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">▶️ Turn On Port Switching</button>
+        <div id="switch-port-success" class="success"></div>
+        <div id="switch-port-error" class="error"></div>
     </div>
     
     <div class="card" id="switch-card">

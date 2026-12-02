@@ -23,12 +23,19 @@
             fetch('/api/status')
                 .then(r => r.json())
                 .then(data => {
+                    const switchPortEnabled = data.switchPortEnabled !== false;
+                    
                     document.getElementById('pairing-status').innerHTML = data.isPaired ? 
                         '<span class="status good">✓ Paired</span>' : 
                         '<span class="status bad">✗ Not paired</span>';
-                    document.getElementById('port-status').innerHTML = data.adb5555Available ? 
-                        '<span class="status good">✓ Available</span>' : 
-                        '<span class="status bad">✗ Not available</span>';
+                    if (!switchPortEnabled) {
+                        document.getElementById('port-status').innerHTML =
+                            '<span class="status">Not used (port switching is off)</span>';
+                    } else {
+                        document.getElementById('port-status').innerHTML = data.adb5555Available ? 
+                            '<span class="status good">✓ Available</span>' : 
+                            '<span class="status bad">✗ Not available</span>';
+                    }
                     document.getElementById('last-status').textContent = data.lastStatus;
                     document.getElementById('current-port').textContent = (data.currentPort === -1) ? 'NONE' : data.currentPort;
                     
@@ -45,11 +52,23 @@
                         document.getElementById('paired-card').style.display = 'none';
                     }
                     
-                    if (data.adb5555Available) {
+                    if (data.adb5555Available || !switchPortEnabled) {
                         document.getElementById('switch-card').style.display = 'none';
                     } else {
                         document.getElementById('switch-card').style.display = 'block';
                     }
+                    
+                    document.getElementById('switch-port-status').innerHTML = switchPortEnabled ?
+                        '<span class="status good">On</span>' :
+                        '<span class="status">Off</span>';
+                    document.getElementById('switch-port-off-btn').style.display = switchPortEnabled ? 'inline-block' : 'none';
+                    document.getElementById('switch-port-on-btn').style.display = switchPortEnabled ? 'none' : 'inline-block';
+                    
+                    const saveSwitchBtn = document.getElementById('save-switch-button');
+                    saveSwitchBtn.disabled = !switchPortEnabled;
+                    saveSwitchBtn.style.opacity = switchPortEnabled ? '' : '0.5';
+                    saveSwitchBtn.style.cursor = switchPortEnabled ? '' : 'not-allowed';
+                    document.getElementById('port-switch-off-note').style.display = switchPortEnabled ? 'none' : 'block';
                 });
         }
         
@@ -112,12 +131,57 @@
             })
             .then(r => r.json())
             .then(data => {
+                if (data.success === false) {
+                    successDiv.textContent = 'Port saved. ' + data.message;
+                    successDiv.style.display = 'block';
+                    showResult('Port saved. ' + data.message, true);
+                    setTimeout(() => { successDiv.style.display = 'none'; }, 4000);
+                    refreshStatus();
+                    return;
+                }
                 successDiv.textContent = 'Port saved and switch initiated! Check logs below.';
                 successDiv.style.display = 'block';
                 showResult('Port saved and switch initiated successfully!', true);
                 setTimeout(() => { successDiv.style.display = 'none'; }, 4000);
                 refreshStatus();
                 refreshLogs();
+            })
+            .catch(e => {
+                errorDiv.textContent = 'Error: ' + e.message;
+                errorDiv.style.display = 'block';
+                showResult('Error: ' + e.message, false);
+            });
+        }
+        
+        function toggleSwitchPort(enable) {
+            const successDiv = document.getElementById('switch-port-success');
+            const errorDiv = document.getElementById('switch-port-error');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            showActivity('Updating port switching setting...');
+            
+            fetch('/api/switchport', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'enabled=' + enable
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    const detail = data.switchPortEnabled ?
+                        'The port switch will run on the next boot.' :
+                        'Only Wireless Debugging will be enabled on the next boot.';
+                    successDiv.textContent = data.message + '. ' + detail;
+                    successDiv.style.display = 'block';
+                    showResult(data.message, true);
+                    setTimeout(() => { successDiv.style.display = 'none'; }, 5000);
+                    refreshStatus();
+                } else {
+                    errorDiv.textContent = data.error || 'Failed to update setting';
+                    errorDiv.style.display = 'block';
+                    showResult(data.error || 'Failed to update setting', false);
+                }
             })
             .catch(e => {
                 errorDiv.textContent = 'Error: ' + e.message;
@@ -288,7 +352,11 @@
                 .then(data => {
                     infoDiv.textContent = data.message;
                     infoDiv.style.display = 'block';
-                    showResult('Port switch initiated successfully!', true);
+                    if (data.success === false) {
+                        showResult(data.message, false);
+                    } else {
+                        showResult('Port switch initiated successfully!', true);
+                    }
                     setTimeout(() => {
                         infoDiv.style.display = 'none';
                         refreshStatus();
