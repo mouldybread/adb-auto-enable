@@ -39,6 +39,8 @@ public class AdbConfigService extends Service {
 
     private WebServer webServer;
     private volatile boolean isConfiguring = false;
+    // What the last configureAdb() decided about the secure-settings permission; null before the first.
+    private volatile SecureSettingsPolicy.Action lastSecureSettingsAction = null;
 
     private SharedPreferences getPrefs() {
         return NetworkUtils.getDeviceProtectedPrefs(this, PREFS_NAME);
@@ -249,7 +251,24 @@ public class AdbConfigService extends Service {
         }
     }
 
+    private boolean hasSecureSettingsPermission() {
+        return checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Reading needs no permission. A value that is missing or unreadable counts as off,
+     * which is what the default of 0 gives.
+     */
+    private boolean isWirelessDebuggingOn() {
+        return Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 1;
+    }
+
     private void enableWirelessDebuggingImmediately() {
+        if (!hasSecureSettingsPermission()) {
+            Log.i(TAG, "Step 0 skipped: WRITE_SECURE_SETTINGS is not granted");
+            return;
+        }
         try {
             Log.i(TAG, "Step 0: Immediately enabling wireless debugging & disabling key revocation...");
 
@@ -331,7 +350,14 @@ public class AdbConfigService extends Service {
             updateNotification("Attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
             setPortState(PortState.DISCOVERING);
 
+            lastSecureSettingsAction = null;
             boolean success = configureAdb();
+            if (!success && !SecureSettingsPolicy.retriesCanHelp(lastSecureSettingsAction)) {
+                // configureAdb() has already set the status and the notification.
+                Log.e(TAG, "Not retrying: " + SecureSettingsPolicy.STOP_STATUS);
+                setPortState(PortState.FAILED);
+                return;
+            }
             if (!success) {
                 // A failed attempt does not mean the target port is closed: it may have been
                 // open all along, or opened just after the attempt gave up on it.
@@ -399,17 +425,31 @@ public class AdbConfigService extends Service {
 
     private boolean configureAdb() {
         try {
-            // Re-assert wireless debugging & auto-revocation settings
-            Settings.Global.putInt(
-                    getContentResolver(),
-                    "adb_wifi_enabled",
-                    1
-            );
-            Settings.Global.putLong(
-                    getContentResolver(),
-                    "adb_allowed_connection_time",
-                    0L
-            );
+            // Re-assert wireless debugging & auto-revocation settings when the permission
+            // allows it. Without it the run only goes on if wireless debugging is already on.
+            SecureSettingsPolicy.Action action = SecureSettingsPolicy.decide(
+                    hasSecureSettingsPermission(), isWirelessDebuggingOn());
+            lastSecureSettingsAction = action;
+            if (action == SecureSettingsPolicy.Action.STOP) {
+                Log.e(TAG, SecureSettingsPolicy.STOP_STATUS);
+                updateStatus(SecureSettingsPolicy.STOP_STATUS);
+                updateNotification(SecureSettingsPolicy.STOP_STATUS);
+                return false;
+            }
+            if (action == SecureSettingsPolicy.Action.WRITE_SETTINGS) {
+                Settings.Global.putInt(
+                        getContentResolver(),
+                        "adb_wifi_enabled",
+                        1
+                );
+                Settings.Global.putLong(
+                        getContentResolver(),
+                        "adb_allowed_connection_time",
+                        0L
+                );
+            } else {
+                Log.w(TAG, SecureSettingsPolicy.CONTINUE_NOTE);
+            }
 
             // Dual-homed devices can bind TLS ADB to Wi-Fi while Ethernet stays the
             // active network; prepare the Wi-Fi ADB stack before waiting for the

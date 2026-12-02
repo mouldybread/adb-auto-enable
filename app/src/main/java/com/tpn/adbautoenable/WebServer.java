@@ -2,7 +2,9 @@ package com.tpn.adbautoenable;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
 import java.io.BufferedReader;
@@ -20,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WebServer extends NanoHTTPD {
     private static final String TAG = "ADBAutoEnable";
@@ -27,6 +30,7 @@ public class WebServer extends NanoHTTPD {
     private static final String KEY_TARGET_PORT = "target_port";
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
     private static final String KEY_LAST_PORT = "last_port";
+    private static final String WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS";
     private static final long TARGET_PORT_VERIFY_TIMEOUT_MS = 15000;
 
     private static final String COOKIE_NAME = "adb_session";
@@ -45,6 +49,7 @@ public class WebServer extends NanoHTTPD {
     private final AdbHelper adbHelper;
     private final AccessControl access;
     private final Object pairLock = new Object();
+    private final AtomicBoolean permissionRequestRunning = new AtomicBoolean(false);
     private long lastPairAttemptMs;
 
     public WebServer(Context context, int port) {
@@ -169,6 +174,8 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleSwitch() : methodNotAllowed("POST");
             case "/api/pair":
                 return method == Method.POST ? handlePairing(session) : methodNotAllowed("POST");
+            case "/api/permission":
+                return method == Method.POST ? handleRetrySecureSettingsPermission() : methodNotAllowed("POST");
             case "/api/port":
                 return method == Method.POST ? handleSetPort(session) : methodNotAllowed("POST");
             case "/api/reset":
@@ -412,7 +419,7 @@ public class WebServer extends NanoHTTPD {
                         for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
                             Log.i(TAG, "Attempting self-grant via " + host + " on " + endpoint);
                             granted = adbHelper.selfGrantPermission(host, endpoint.port,
-                                    "com.tpn.adbautoenable", "android.permission.WRITE_SECURE_SETTINGS");
+                                    context.getPackageName(), "android.permission.WRITE_SECURE_SETTINGS");
                             if (granted) break;
                         }
 
@@ -457,6 +464,63 @@ public class WebServer extends NanoHTTPD {
         }
     }
 
+    private boolean hasSecureSettingsPermission() {
+        return context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Reading needs no permission. A value that is missing or unreadable counts as off. */
+    private boolean isWirelessDebuggingOn() {
+        return Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
+    }
+
+    /**
+     * Asks the device for WRITE_SECURE_SETTINGS again, the same way the pairing step does, and
+     * reports what happened. The request runs while the caller waits, so the answer is the
+     * result and not "started". A device that refuses the grant is an expected outcome, so it is
+     * a normal answer, not an HTTP error.
+     */
+    private Response handleRetrySecureSettingsPermission() {
+        if (!permissionRequestRunning.compareAndSet(false, true)) {
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.failure("A permission request is already running. Try again when it finishes."));
+        }
+        try {
+            Log.i(TAG, "Web API: Retrying WRITE_SECURE_SETTINGS permission request");
+            SecureSettingsGrant.Outcome outcome;
+            if (hasSecureSettingsPermission()) {
+                outcome = SecureSettingsGrant.Outcome.GRANTED;
+            } else {
+                boolean paired = getPrefs().getBoolean("is_paired", false);
+                boolean portFound = false;
+                if (paired) {
+                    AdbEndpoint endpoint = discoverEndpoint();
+                    portFound = endpoint != null;
+                    if (portFound) {
+                        for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
+                            Log.i(TAG, "Web API: Requesting permission via " + host + " on " + endpoint);
+                            if (adbHelper.selfGrantPermission(host, endpoint.port,
+                                    context.getPackageName(), WRITE_SECURE_SETTINGS)) {
+                                break;
+                            }
+                        }
+                    }
+                }
+                // What counts is whether the app holds the permission now, not what the command said.
+                outcome = SecureSettingsGrant.outcomeOf(paired, portFound, hasSecureSettingsPermission());
+            }
+
+            Log.i(TAG, "Web API: Permission request result: " + outcome);
+            String message = SecureSettingsGrant.message(outcome);
+            return jsonResponse(Response.Status.OK, SecureSettingsGrant.succeeded(outcome)
+                    ? ApiJson.success(message)
+                    : ApiJson.failure(message));
+        } catch (Exception e) {
+            return internalError("Permission request error", e);
+        } finally {
+            permissionRequestRunning.set(false);
+        }
+    }
+
     private Response handleStatus() {
         Log.d(TAG, "handleStatus() called - checking status");
         SharedPreferences prefs = getPrefs();
@@ -468,13 +532,15 @@ public class WebServer extends NanoHTTPD {
         boolean switchPortEnabled = isPortSwitchEnabled();
         PortState portState = PortStateStore.get(prefs);
         int lastKnownPort = PortStateStore.knownPort(prefs);
+        boolean secureSettingsGranted = hasSecureSettingsPermission();
+        boolean wirelessDebuggingOn = isWirelessDebuggingOn();
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d}",
+                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d,\"secureSettingsGranted\":%b,\"wirelessDebuggingOn\":%b}",
                 ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled,
-                ApiJson.quote(portState.wire), lastKnownPort
+                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn
         );
         Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);

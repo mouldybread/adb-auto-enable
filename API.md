@@ -63,7 +63,7 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 
 | Status | Meaning |
 |---|---|
-| `200` | Success. `/api/switch` also answers `200` with `"success":false` when port switching is turned off, or when another port configuration is already running |
+| `200` | Success. `/api/switch` also answers `200` with `"success":false` when port switching is turned off, or when another port configuration is already running. `/api/permission` answers `200` with `"success":false` and a message when the permission was not granted |
 | `400` | Missing or invalid input |
 | `401` | No code, a wrong code, or a session that is no longer valid |
 | `403` | Refused `Host` or `Origin` |
@@ -81,6 +81,7 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 | `POST /api/logout` | End the session |
 | `GET /api/status` | Current state |
 | `POST /api/pair` | Pair the app with Wireless Debugging |
+| `POST /api/permission` | Ask for the Secure Settings permission again |
 | `POST /api/reset` | Forget the pairing |
 | `POST /api/port` | Store the target port |
 | `POST /api/switchport` | Turn port switching on or off |
@@ -120,6 +121,8 @@ Returns the current state.
 | `switchPortEnabled` | boolean | Whether port switching is on |
 | `portState` | string | How the last port configuration run is going or ended. One of the values below |
 | `lastKnownPort` | number | The last port ADB was known to be on, or `-1` if none: the Wireless Debugging port once it is found, the target port once the switch to it is verified. It is not checked for reachability |
+| `secureSettingsGranted` | boolean | Whether the app holds the Secure Settings permission (`WRITE_SECURE_SETTINGS`). Read on every request |
+| `wirelessDebuggingOn` | boolean | Whether Wireless Debugging is on. A value that cannot be read counts as off |
 
 `portState` is one of:
 
@@ -151,6 +154,16 @@ Form fields: `port`, the pairing port (1 to 65535), and `code`, the 6-digit pair
 
 ```bash
 curl -X POST -H 'X-Access-Code: 123456' -d 'port=37123&code=654321' http://your-device-ip:9093/api/pair
+```
+
+### `POST /api/permission`
+
+Asks for `WRITE_SECURE_SETTINGS` again, the same way pairing does, and waits for the result. That can take several seconds, because the Wireless Debugging port may have to be looked up first. No form fields.
+
+The answer says what happened. `"success":true` means the app now holds the permission. Otherwise the response is `200` with `"success":false` and one of these messages: the device refused the permission, the device is not paired, or the Wireless Debugging port was not found. A refusal is an expected outcome, not an error. Only one request runs at a time; a second one gets `"success":false` until the first finishes. Check `secureSettingsGranted` in `/api/status` for the current state.
+
+```bash
+curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/permission
 ```
 
 ### `POST /api/reset`
@@ -221,6 +234,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:
 - Wrong methods return `405` and unknown API paths return a JSON `404`, where they used to return the web page.
 - Requests with another `Host`, a cross-origin `Origin`, or a body of 1024 bytes or more are refused.
 - `/api/status` has two new fields, `portState` and `lastKnownPort`. `currentPort` is unchanged.
+- `/api/status` has two more fields, `secureSettingsGranted` and `wirelessDebuggingOn`, and there is a new endpoint, `POST /api/permission`.
 
 ## Limitations
 

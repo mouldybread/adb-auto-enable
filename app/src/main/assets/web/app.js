@@ -84,6 +84,17 @@
                         document.getElementById('paired-card').style.display = 'none';
                     }
                     
+                    // Only shown once paired, when the app does not hold the permission. With the
+                    // permission, or before pairing, nothing about it is shown.
+                    if (data.isPaired && data.secureSettingsGranted === false) {
+                        document.getElementById('secure-settings-card').style.display = 'block';
+                        document.getElementById('wireless-debugging-status').innerHTML = data.wirelessDebuggingOn ?
+                            '<span class="status good">On</span>' :
+                            '<span class="status bad">Off</span>';
+                    } else {
+                        document.getElementById('secure-settings-card').style.display = 'none';
+                    }
+                    
                     if (data.adb5555Available || !switchPortEnabled) {
                         document.getElementById('switch-card').style.display = 'none';
                     } else {
@@ -373,6 +384,45 @@
                 errorDiv.style.display = 'block';
                 showResult('Error: ' + e.message, false);
             });
+        }
+        
+        // Asks the app for the Secure Settings permission again and shows what really happened.
+        // The request waits for the result, which can take a while if the port has to be found.
+        function retrySecureSettingsPermission() {
+            const successDiv = document.getElementById('secure-settings-success');
+            const errorDiv = document.getElementById('secure-settings-error');
+            const button = document.getElementById('secure-settings-retry-button');
+            
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            button.disabled = true;
+            showActivity('Requesting the Secure Settings permission...');
+            
+            fetch('/api/permission', {method: 'POST'})
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        successDiv.textContent = data.message;
+                        successDiv.style.display = 'block';
+                        showResult(data.message, true);
+                    } else {
+                        const message = data.message || data.error || 'The permission request failed';
+                        errorDiv.textContent = message;
+                        errorDiv.style.display = 'block';
+                        showResult(message, false);
+                    }
+                    refreshStatus();
+                    refreshLogs();
+                })
+                .catch(e => {
+                    const message = 'The request did not finish (' + e.message + '). Check the status again in a moment.';
+                    errorDiv.textContent = message;
+                    errorDiv.style.display = 'block';
+                    showResult(message, false);
+                })
+                .finally(() => {
+                    button.disabled = false;
+                });
         }
         
         function switchPort() {

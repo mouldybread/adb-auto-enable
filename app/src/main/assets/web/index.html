@@ -68,6 +68,26 @@
         <div id="reset-error" class="error"></div>
     </div>
     
+    <div class="card" id="secure-settings-card" style="display:none">
+        <h2>🔑 Secure Settings Permission</h2>
+        <div class="instruction">
+            The app does not have the Secure Settings permission, so it cannot turn wireless debugging on by itself.
+            Boot setup still works while wireless debugging is already on, and stops with a clear message when it is off.
+            Some devices block this permission until a developer security option is allowed in the device settings.
+        </div>
+        <div class="status-row">
+            <div class="status-label">Permission:</div>
+            <div class="status-value"><span class="status bad">✗ Not available</span></div>
+        </div>
+        <div class="status-row">
+            <div class="status-label">Wireless debugging:</div>
+            <div class="status-value" id="wireless-debugging-status">Loading...</div>
+        </div>
+        <button id="secure-settings-retry-button" onclick="retrySecureSettingsPermission()">🔑 Request Permission Again</button>
+        <div id="secure-settings-success" class="success"></div>
+        <div id="secure-settings-error" class="error"></div>
+    </div>
+    
     <div class="card" id="port-config-card">
         <h2>⚙️ Target Port Configuration</h2>
         <div class="instruction">
