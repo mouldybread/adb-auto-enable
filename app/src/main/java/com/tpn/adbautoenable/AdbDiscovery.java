@@ -28,6 +28,11 @@ final class AdbDiscovery {
     private static final long TOTAL_MS = 15000;
     private AdbDiscovery() {}
 
+    /**
+     * Returns the newest mDNS endpoint that accepts a TCP connection, or null if there is none.
+     * mDNS can keep announcing a port that is no longer open (#32), so a null here lets the
+     * caller fall back to the port sweep.
+     */
     static AdbEndpoint discover(Context context) {
         synchronized (DISCOVERY_LOCK) {
             Session session = new Session(context);
@@ -82,8 +87,21 @@ final class AdbDiscovery {
                 }
             }
             if (Thread.currentThread().isInterrupted()) return null;
-            return session.result();
+            return chooseReachable(session);
         }
+    }
+
+    private static AdbEndpoint chooseReachable(Session session) {
+        List<AdbEndpoint> candidates = session.candidates();
+        // Same hosts, in the same order, as the connect step in AdbConfigService: loopback first,
+        // then the LAN addresses. A candidate is reachable if any of them accepts a connection.
+        EndpointSelector.Prober prober = new HostFallbackProbe(new TcpProbe(),
+                endpoint -> NetworkUtils.getAdbCandidateHosts(session.context, endpoint.host));
+        AdbEndpoint chosen = EndpointSelector.select(candidates, prober);
+        session.log("candidate check; candidates=" + candidates + "; chosen=" + chosen
+                + (chosen == null && !candidates.isEmpty()
+                        ? "; none accepted a connection on any host, caller falls back to the port sweep" : ""));
+        return chosen;
     }
 
     private static String safe(String text) {
@@ -168,6 +186,12 @@ final class AdbDiscovery {
             AdbEndpoint result = null;
             for (Watch watch : watches.values()) if (watch.endpoint != null) result = watch.endpoint;
             return result;
+        }
+        /** Every accepted endpoint, in the order the services were found. */
+        synchronized List<AdbEndpoint> candidates() {
+            List<AdbEndpoint> list = new ArrayList<>();
+            for (Watch watch : watches.values()) if (watch.endpoint != null) list.add(watch.endpoint);
+            return list;
         }
         synchronized void summary() {
             if (summarized) return;

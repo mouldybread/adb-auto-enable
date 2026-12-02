@@ -73,6 +73,13 @@ public class AdbDiscoveryRegressionTest {
     }
     private NsdManager.DiscoveryListener listener(Object session) { return (NsdManager.DiscoveryListener) session; }
     private AdbEndpoint result(Object session) throws Exception { return (AdbEndpoint) call(session, "result"); }
+    @SuppressWarnings("unchecked")
+    private List<AdbEndpoint> candidates(Object session) throws Exception { return (List<AdbEndpoint>) call(session, "candidates"); }
+    private List<Integer> ports(List<AdbEndpoint> endpoints) {
+        List<Integer> ports = new ArrayList<>();
+        for (AdbEndpoint endpoint : endpoints) ports.add(endpoint.port);
+        return ports;
+    }
     private NsdServiceInfo service(Network net, String type, int port, String... addresses) throws Exception {
         NsdServiceInfo info = mock(NsdServiceInfo.class);
         when(info.getServiceName()).thenReturn("adb-self");
@@ -237,5 +244,32 @@ public class AdbDiscoveryRegressionTest {
         callbacks.get(0).onServiceUpdated(service(41013, "192.168.1.10"));
         call(s, "finish");
         verify(manager, times(2)).unregisterServiceInfoCallback(callbacks.get(0));
+    }
+    @Test public void staleAndLiveServicesBothResolveLocally_candidatesKeepFoundOrder() throws Exception {
+        Object s = session();
+        Network other = mock(Network.class);
+        listener(s).onServiceFound(service(0));
+        listener(s).onServiceFound(service(other, "_adb-tls-connect._tcp", 0));
+        callbacks.get(0).onServiceUpdated(service(41020, "192.168.1.10"));
+        callbacks.get(1).onServiceUpdated(service(other, "_adb-tls-connect._tcp", 41021, "192.168.1.10"));
+        assertEquals(Arrays.asList(41020, 41021), ports(candidates(s)));
+        assertEquals(41021, result(s).port);
+    }
+    @Test public void candidatesSkipRejectedLostAndUnresolvedServices() throws Exception {
+        Object s = session();
+        Network rejected = mock(Network.class);
+        Network accepted = mock(Network.class);
+        Network lost = mock(Network.class);
+        Network pending = mock(Network.class);
+        NsdServiceInfo lostInfo = service(lost, "_adb-tls-connect._tcp", 0);
+        listener(s).onServiceFound(service(rejected, "_adb-tls-connect._tcp", 0));
+        listener(s).onServiceFound(service(accepted, "_adb-tls-connect._tcp", 0));
+        listener(s).onServiceFound(lostInfo);
+        listener(s).onServiceFound(service(pending, "_adb-tls-connect._tcp", 0));
+        callbacks.get(0).onServiceUpdated(service(rejected, "_adb-tls-connect._tcp", 41030, "192.168.1.99"));
+        callbacks.get(1).onServiceUpdated(service(accepted, "_adb-tls-connect._tcp", 41031, "192.168.1.10"));
+        callbacks.get(2).onServiceUpdated(service(lost, "_adb-tls-connect._tcp", 41032, "192.168.1.10"));
+        listener(s).onServiceLost(lostInfo);
+        assertEquals(Collections.singletonList(41031), ports(candidates(s)));
     }
 }
