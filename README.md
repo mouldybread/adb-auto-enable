@@ -75,7 +75,7 @@ By default the app switches ADB to a fixed TCP port (5555 unless you change it) 
 | Port discovery and `tcpip` switch | Yes | No |
 | Connect with | `adb connect your-device-ip:5555` (or your target port) | `adb connect your-device-ip:<port>`, using the port shown under **Settings → Developer Options → Wireless Debugging** |
 
-Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device.
+Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device. The web interface also shows it in the **Last known port** box (see [The Last known port box](#the-last-known-port-box)).
 
 ### Changing the setting
 
@@ -92,10 +92,24 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip
 
 ### What changes when it is off
 
-- After boot the app enables Wireless Debugging, checks that Android kept it enabled, and stops. The status line reads `Success - wireless debugging enabled (port switch off)`.
+- After boot the app enables Wireless Debugging and checks that Android kept it enabled. It then looks up the Wireless Debugging port, for display only, and stops. The status line reads `Success - wireless debugging enabled (port switch off)`. The lookup never changes the port and never changes whether the boot counts as successful.
 - **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
 - Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
 - On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
+
+### The Last known port box
+
+The **Last known port** box in the web interface shows the port ADB is on, or the last port the app knew about:
+
+| The box shows | Meaning |
+|---|---|
+| `Discovery in progress` | The boot configuration, or a manual switch, is running and no port answers yet |
+| A port number | That port accepts connections now. With port switching on this is normally your target port; with it off it is the Wireless Debugging port |
+| `<port> (not responding)` | The app knows this port, but nothing is answering on it now. The number is kept so you can see what it was |
+| `Not found` | The last run could not find a port |
+| `Not discovered yet` | Nothing has run since install |
+
+The page checks every 5 seconds, so it can take a few seconds to catch up. The same information is in `GET /api/status` as `currentPort`, `portState` and `lastKnownPort` (see [API.md](API.md)).
 
 ## Web Interface and API
 
@@ -181,7 +195,7 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
 4. **Early Setting Enforcement**: Writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays.
 5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
-6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off.
+6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for an mDNS lookup that only feeds the **Last known port** box.
 7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
 8. **Done!**: ADB is available on your target port for external connections!
 
@@ -224,7 +238,7 @@ Step 1: Wait for WiFi connection (up to 60s)
   ↓
 Step 2: Wait for system stabilization (30s)
   ↓
-Port switching off? Confirm Wireless Debugging stayed enabled, then stop
+Port switching off? Confirm Wireless Debugging stayed enabled, look up its port for display, then stop
   ↓
 Step 3: Discover randomized ADB port (mDNS → 64-thread socket sweep fallback)
   ↓
