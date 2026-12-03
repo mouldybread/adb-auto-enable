@@ -17,18 +17,16 @@
 Android 14 introduces enhanced ADB security which disables and randomises the port used after sleep/reboot, breaking automation setups. Auto ADB Enable automatically re-enables wireless ADB, maintaining remote access for non-interactive devices.
 
 > [!WARNING]
-> **SECURITY WARNING:** This application enables Android Debug Bridge (ADB) on your configured port (default 5555), which provides remote access to your device with full system privileges. While ADB connections require RSA key authentication (users must accept the connection on first pairing), **once a computer is authorized, it has permanent unrestricted access** to install applications, access all data, execute shell commands, and take complete control of your device without further prompts. Additionally, the RSA authentication prompt is vulnerable to overlay attacks where malicious apps can trick users into authorizing connections. **This app should ONLY be used on isolated or trusted networks** (such as a home network behind a firewall with no port forwarding) and **NEVER on public WiFi, guest networks, or any network you do not fully control**. Exposing ADB to the internet or untrusted networks can result in complete device compromise if an attacker gains authorization, either through social engineering, overlay attacks, or physical access to previously paired computers. Use this tool only on devices you own and ensure your network is properly secured with a firewall blocking external access. The web interface on port 9093 is protected by a 6-digit access code but is served over plain HTTP, so use it only on a network you trust (see [Web Interface and API](#web-interface-and-api)).
-
-<p align="center">
-  <img src="gui2.png" alt="GUI Description" width="700">
-</p>
+> This application enables Android Debug Bridge (ADB) on your configured port (default 5555), which provides remote access to your device with full system privileges. While ADB connections require RSA key authentication (users must accept the connection on first pairing), **once a computer is authorized, it has permanent unrestricted access** to install applications, access all data, execute shell commands, and take complete control of your device without further prompts. Additionally, the RSA authentication prompt is vulnerable to overlay attacks where malicious apps can trick users into authorizing connections. **This app should ONLY be used on isolated or trusted networks** (such as a home network behind a firewall with no port forwarding) and **NEVER on public WiFi, guest networks, or any network you do not fully control**. Exposing ADB to the internet or untrusted networks can result in complete device compromise if an attacker gains authorization, either through social engineering, overlay attacks, or physical access to previously paired computers. Use this tool only on devices you own and ensure your network is properly secured with a firewall blocking external access. The web interface on port 9093 is protected by a 6-digit access code but is served over plain HTTP, so use it only on a network you trust (see [Web Interface and API](#web-interface-and-api)).
 
 ## Quick Start
+
+<a href="gui.png"><img src="gui.png" alt="The ADB Auto-Enable web interface. Click for the full-size image." align="right" width="50%"></a>
 
 ### Requirements:
 
 - Android 14+ (tested on Chromecast with Google TV and modern Android builds)
-- A Wi-Fi connection: It may be possible to use an unrouted routed wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
+- A Wi-Fi connection: It may be possible to use a dummy wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
 - WRITE_SECURE_SETTINGS: The app asks for this permission itself after pairing. Some OEM builds block the request, so it fails or doesn't persist. Without it the app can still set up ADB at boot if wireless debugging is already on. See [Secure Settings Permission](#secure-settings-permission) and issue [#25](https://github.com/mouldybread/adb-auto-enable/issues/25).
 - Users must approve Android's "allow wireless debugging on this network" prompt once, with "Always allow on this network". Without it, the boot-time enable is reverted.
   
@@ -44,7 +42,7 @@ adb install app/build/outputs/apk/release/app-release.apk
 ```
 
 > [!IMPORTANT]
-> **First-Time Installation Note:** After installing the APK, you **must open the app on your device once** (via *Settings → Apps → See All Apps → ADB Auto-Enable*) to start the background web server before you can access `http://your-device-ip:9093`. The app's main screen also shows the 6-digit **access code** that the web interface asks for.
+> After installing the APK, you **must open the app on your device once** (via *Settings → Apps → See All Apps → ADB Auto-Enable*) to start the background web server before you can access `http://your-device-ip:9093`. The app's main screen also shows the 6-digit **access code** that the web interface asks for.
 
 ### 2. Initial Pairing
 
