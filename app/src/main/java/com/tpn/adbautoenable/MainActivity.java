@@ -1,12 +1,16 @@
 package com.tpn.adbautoenable;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -146,7 +150,27 @@ public class MainActivity extends Activity {
         // Scrollable, so nothing is cut off on small or low-resolution screens
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(layout);
+        padForSystemBars(scrollView);
         setContentView(scrollView);
+    }
+
+    /**
+     * An app that targets SDK 35 is drawn edge to edge on Android 15 and later: under the status
+     * bar, the title bar, the navigation bar and the display cutout. Without this padding the
+     * first rows sit under them and the scroll view cannot bring them back (#59). Earlier
+     * versions fit the window inside the system bars themselves, so they are left as they are.
+     */
+    @TargetApi(35)
+    private static void padForSystemBars(ScrollView scrollView) {
+        if (Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        scrollView.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
     }
 
     @Override
