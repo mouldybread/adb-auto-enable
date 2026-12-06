@@ -602,6 +602,12 @@ public class AdbConfigService extends Service {
             Log.i(TAG, "Port switching is off; looking up the wireless debugging port for display");
             updateNotification("Looking for the wireless debugging port...");
             AdbEndpoint endpoint = AdbDiscovery.discover(this);
+            if (endpoint == null) {
+                Log.i(TAG, "mDNS found nothing, falling back to port scan for display");
+                updateNotification("mDNS failed, scanning ports...");
+                int cachedPort = getPrefs().getInt(KEY_LAST_PORT, -1);
+                endpoint = AdbPortScanner.find(this, cachedPort, new AdbTlsProbe());
+            }
             if (endpoint != null) {
                 Log.i(TAG, "Wireless debugging port for display: " + endpoint);
                 saveLastPort(endpoint.port);
