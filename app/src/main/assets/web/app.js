@@ -20,8 +20,9 @@
         }
         
         // What the "Last known port" box says. A port that answers always wins; otherwise the
-        // boot state explains why there is none, and a known port that stopped answering keeps
-        // its number.
+        // boot state explains why there is none. A failed run shows "Not found" even when a port
+        // is stored, because that port is old (Fixes #62). A known port that stopped answering
+        // after a run that worked keeps its number.
         function lastKnownPortText(data) {
             if (data.currentPort > 0) {
                 return String(data.currentPort);
@@ -29,11 +30,11 @@
             if (data.portState === 'discovering') {
                 return 'Discovery in progress';
             }
-            if (data.lastKnownPort > 0) {
-                return data.lastKnownPort + ' (not responding)';
-            }
             if (data.portState === 'failed') {
                 return 'Not found';
+            }
+            if (data.lastKnownPort > 0) {
+                return data.lastKnownPort + ' (not responding)';
             }
             return 'Not discovered yet';
         }
