@@ -132,7 +132,7 @@ The **Last known port** box in the web interface shows the port ADB is on, or th
 | `Discovery in progress` | The boot configuration, or a manual switch, is running and no port answers yet |
 | A port number | That port accepts connections now. With port switching on this is normally your target port; with it off it is the Wireless Debugging port |
 | `<port> (not responding)` | The app knows this port, but nothing is answering on it now. The number is kept so you can see what it was |
-| `Not found` | The last run could not find a port |
+| `Not found` | The last run failed and no port the app knows about answers. An older port number is not shown, because it is almost never the right one |
 | `Not discovered yet` | Nothing has run since install |
 
 The page checks every 5 seconds, so it can take a few seconds to catch up. The same information is in `GET /api/status` as `currentPort`, `portState` and `lastKnownPort` (see [API.md](API.md)).
@@ -227,7 +227,7 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
 4. **Early Setting Enforcement**: With the permission, writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays. Without it, this step is skipped.
 5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
-6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for an mDNS lookup that only feeds the **Last known port** box.
+6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for a lookup (mDNS, then the port scan) that only feeds the **Last known port** box.
 7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
 8. **Done!**: ADB is available on your target port for external connections!
 
