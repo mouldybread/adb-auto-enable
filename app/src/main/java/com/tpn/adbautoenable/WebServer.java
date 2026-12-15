@@ -1,6 +1,7 @@
 package com.tpn.adbautoenable;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
@@ -51,6 +52,7 @@ public class WebServer extends NanoHTTPD {
     private final Object pairLock = new Object();
     private final AtomicBoolean permissionRequestRunning = new AtomicBoolean(false);
     private long lastPairAttemptMs;
+    private long lastFindPortMs;
 
     public WebServer(Context context, int port) {
         super(port);
@@ -95,9 +97,7 @@ public class WebServer extends NanoHTTPD {
     }
 
     private List<String> allowedHostnames() {
-        List<String> names = new ArrayList<>(Arrays.asList("127.0.0.1", "localhost", "[::1]"));
-        names.add(getDeviceIP());
-        return names;
+        return AllowedHostnames.build(getDeviceIP(), NetworkAddresses.snapshot(context).all());
     }
 
     private Response rejected(Response.IStatus status, String message) {
@@ -184,6 +184,8 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleToggleWebServer(session) : methodNotAllowed("POST");
             case "/api/switchport":
                 return method == Method.POST ? handleToggleSwitchPort(session) : methodNotAllowed("POST");
+            case "/api/findport":
+                return method == Method.POST ? handleFindPort() : methodNotAllowed("POST");
             case "/api/logout":
                 return method == Method.POST ? handleLogout(session) : methodNotAllowed("POST");
             default:
@@ -356,6 +358,35 @@ public class WebServer extends NanoHTTPD {
                             + ApiJson.quote("Port switching " + (enable ? "enabled" : "disabled")) + "}");
         } catch (Exception e) {
             return internalError("Toggle port switching error", e);
+        }
+    }
+
+    /**
+     * Looks for the wireless debugging port again. A service start is one of the reconcile
+     * triggers, so starting the service is all that is needed. Port switching off only.
+     */
+    private Response handleFindPort() {
+        if (isPortSwitchEnabled()) {
+            return jsonResponse(Response.Status.OK,
+                    ApiJson.failure("Find port is only available when port switching is off."));
+        }
+        synchronized (pairLock) {
+            long now = SystemClock.elapsedRealtime();
+            if (lastFindPortMs != 0 && now - lastFindPortMs < 5000) {
+                Response response = jsonResponse(TOO_MANY_REQUESTS,
+                        ApiJson.error("Wait a few seconds before trying again."));
+                response.addHeader("Retry-After", "5");
+                return response;
+            }
+            lastFindPortMs = now;
+        }
+        try {
+            Log.i(TAG, "Web API: Find port requested");
+            context.startForegroundService(new Intent(context, AdbConfigService.class));
+            return jsonResponse(Response.Status.OK, ApiJson.success(
+                    "Looking for the wireless debugging port. Check the status in a few seconds."));
+        } catch (RuntimeException e) {
+            return internalError("Find port error", e);
         }
     }
 
@@ -534,13 +565,17 @@ public class WebServer extends NanoHTTPD {
         int lastKnownPort = PortStateStore.knownPort(prefs);
         boolean secureSettingsGranted = hasSecureSettingsPermission();
         boolean wirelessDebuggingOn = isWirelessDebuggingOn();
+        String lastReconcile = prefs.getString("reconcile_last_outcome", null);
+        String lastReconcileJson = lastReconcile == null ? "null" : ApiJson.quote(lastReconcile);
+        long lastReconcileAt = prefs.getLong("reconcile_last_at", 0L);
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
                 "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d,\"secureSettingsGranted\":%b,\"wirelessDebuggingOn\":%b}",
                 ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled,
-                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn
+                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn,
+                !switchPortEnabled, lastReconcileJson, lastReconcileAt
         );
         Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);
