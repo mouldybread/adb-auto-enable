@@ -1,6 +1,6 @@
 # ESPHome integration: design note
 
-Status: CP6. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)', CP6 (the encryption) in 'Encryption (built in CP6)'. CP5 was dropped.
+Status: CP7. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)', CP6 (the encryption) in 'Encryption (built in CP6)' and CP7 (the mDNS record) in 'Discovery (built in CP7)'. CP5 was dropped.
 
 ## Goal
 
@@ -23,7 +23,7 @@ The app speaks the ESPHome native API and advertises itself over mDNS, so Home A
 
 This repo is MIT. The sources are android-stream-viewer and DisplayLauncher, which the plan describes as Apache-2.0. The commit history of both was read on 16 December 2026: every commit of android-stream-viewer (100 commits, back to the first commit that created LICENSE) and of DisplayLauncher (all of the commits listed, fewer than 100) is by mouldybread, except a few dependabot dependency bumps, which are not copied. So the copyright holder is the same person and decided to relicense the copied code under MIT. Ported files carry no Apache-2.0 header. The Java port is also a rewrite of Kotlin code, not a file copy.
 
-`EsphomeMdns` in android-stream-viewer is adapted from `EspHomeMdns` in GlassworksHQ/glassworks (MIT). That notice is kept: CP7 creates `THIRD_PARTY_NOTICES.md` here with it.
+`EsphomeMdns` in android-stream-viewer is adapted from `EspHomeMdns` in GlassworksHQ/glassworks (MIT). That notice is kept: `THIRD_PARTY_NOTICES.md` (made in CP7) carries it, and `EsphomeMdns.java` here says so in its header.
 
 ## Pinned versions
 
@@ -44,7 +44,7 @@ Read in CP0 from `esphome/components/api/api.proto` at the 2026.11.3 tag:
 - `ListEntitiesBinarySensorResponse` (id 12) and `BinarySensorStateResponse` (id 21) match the android-stream-viewer note, with `device_id` as a last field.
 - `DeviceCapabilitiesResponse` (id 150) stops at field 6 (`sendspin`).
 
-Not read yet, because the file is longer than one read returns: the sensor, text sensor, switch, number and button messages at the tag. CP1 (base messages) and CP3 (entities) read them from the tag before any codec is written. The android-stream-viewer note lists id 16 for `ListEntitiesSensorResponse`; the id of `SensorStateResponse` is read in CP3. The mDNS TXT records and the allowed `network` values are read in CP7.
+Not read yet, because the file is longer than one read returns: the sensor, text sensor, switch, number and button messages at the tag. CP1 (base messages) and CP3 (entities) read them from the tag before any codec is written. The android-stream-viewer note lists id 16 for `ListEntitiesSensorResponse`; the id of `SensorStateResponse` is read in CP3. The mDNS TXT records and the allowed `network` values were read in CP7, from `esphome/components/mdns/mdns_component.cpp` at the 2026.11.3 tag (see 'Discovery').
 
 ## Port rules
 
@@ -145,11 +145,67 @@ The code is in `esphome/noise` (the handshake, the frames, the ciphers) and `Esp
 - The platform X25519 and the ChaCha20-Poly1305 cipher name on a real Android device. The JVM unit tests use the JDK's providers. CP9 runs the emulator.
 - Home Assistant itself: adding the device with the key, the 'invalid key' message, and a reconnect after the key is regenerated (CP9).
 
+## Discovery (built in CP7)
+
+The code is `EsphomeMdnsRecord` (what the record says), `EsphomeMdns` (puts it on the network with `NsdManager`), `ServiceAdvertiser` (the interface between them and the tests), `MdnsBridge` (joins the supervisor and the advertiser) and a listener on `EsphomeSupervisor`. `EsphomeHost` makes the bridge and attaches it. Nothing here was built or run when this was written.
+
+### What ESPHome publishes
+
+Read on 16 December 2026 from `esphome/components/mdns/mdns_component.cpp` at the 2026.11.3 tag (`compile_records_`), for the service `_esphomelib._tcp` on the API port:
+
+- `friendly_name`, only when it is not empty; `version`; `config_hash`; `mac`; `platform` (ESP8266, ESP32 and so on); `board`.
+- `network`: `wifi`, `ethernet` or `thread`. On a device that has both Wi-Fi and Ethernet the value follows the connected interface and is updated when it changes; with no interface connected it keeps the last value.
+- `api_encryption` when the device has a key, or `api_encryption_supported` when it has none; both carry `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. A device without a key also publishes `api_provisioning` with the value `zero-psk`.
+- Only when built in: `ota_signed`, `project_name` and `project_version`, `package_import_url`.
+
+### What this app publishes
+
+| Record | Value | Note |
+|---|---|---|
+| `friendly_name` | `ADB Auto Enable` | left out when empty, as ESPHome does |
+| `version` | `2026.11.3` | the same as `DeviceInfoResponse` |
+| `mac` | 12 lower-case hex digits | the same as the server hello |
+| `network` | `ethernet` or `wifi` | see below |
+| `api_encryption` | `Noise_NNpsk0_25519_ChaChaPoly_SHA256` | the server always has a key |
+
+Left out, because they describe an ESP firmware build or a state this server never has: `platform`, `board`, `config_hash`, `ota_signed`, `project_name`, `project_version`, `package_import_url`, `api_encryption_supported` and `api_provisioning` (the all-zero key is never accepted). Stream Viewer leaves out the same ones. Each entry is checked against the 255-byte limit of RFC 6763, counted in UTF-8 bytes.
+
+### The network record
+
+Stream Viewer always publishes `wifi`. Many Google TV devices sit on Ethernet, so this app publishes `ethernet` when Android's default network has the Ethernet transport, and `wifi` otherwise (also when the network is not known, or is a VPN that does not say). It is read when the record is made. While the record is on, a default-network callback watches for a change between the two, and registers the record again with the new value. A change with no network at all is not seen by the callback, so the last value stays, as in ESPHome. Whether Home Assistant uses the value at all, and how, is not verified.
+
+### When the record is made and removed
+
+- It is made after a successful bind, with the port really bound (`EsphomeSupervisor.Listener.onServerStarted`). When the supervisor starts the server again, on the same port or another, the record follows.
+- It is removed when the server is found dead, when the supervisor stops (the feature is turned off, or the service ends) and when the host stops. The call that ends a supervisor is `EsphomeHost.stop()` from `AdbConfigService.onDestroy()`, which also runs when the service is stopped by the web switch.
+- A new port or a new network value unregisters the old record first, and the new one is registered when Android reports the old one gone, so that the device does not collide with its own name. `stop()` before a registration has finished marks it, and it removes itself when Android reports it.
+- A registration that fails is logged. It is tried again only for a different port; the same one again could fail for ever. The next server start or network change tries once more.
+- `MdnsBridge` makes one advertiser for the life of the host, on the supervisor thread, so a replaced record is unregistered by the object that registers the next one. Each supervisor has its own link and only the newest has an effect, so a late call from an old supervisor cannot remove the record of a new one when the feature is turned off and on again quickly. The host detaches the link before it stops a supervisor and settles after, which takes the service off unless a newer supervisor has started. All calls hold one lock, so a start that races with a stop cannot advertise after the stop.
+- With the feature off nothing is made: no advertiser, no `NsdManager`, no network callback.
+
+### The name
+
+The service name is the device name, `adb-auto-enable-` plus 6 hex digits, which is kept. `NsdManager` cannot set the SRV host name, so Android uses its own. This follows Stream Viewer and Glassworks, who say that Home Assistant takes the device name from the hello once it connects. That is not verified for this app. A custom responder is a follow-up only if CP9 shows the name or the discovery is wrong. Android may rename the service ('name (2)') when the name is taken on the network.
+
+### Tests
+
+`EsphomeMdnsRecordTest` (8 tests): the records and their order, the MAC form, the two network values and nothing else, an empty friendly name, no encryption record when not encrypted, none of the ESP-build records, and the byte limit counted in bytes. `EsphomeSupervisorListenerTest` (4 tests): the bound port is reported, a stop is the last call, a dead server is reported and started again, and a listener that throws does not stop the supervisor. `MdnsBridgeTest` (8 tests): a fake advertiser for the lazy make, the detached and the newest link, and settle; and a real supervisor for the bound port, the removal at stop and the advertising again after a dead server. `EsphomeMdns` itself, the network callback and `EsphomeHost` are Android code and have no JVM test.
+
+### Not verified
+
+- That any of the CP7 code compiles or passes. The first run is CI. `EsphomeMdns` and the host wiring run for the first time in CP9.
+- That Home Assistant discovers the device from this record and shows the right name. Which records its zeroconf step needs (`mac`, `friendly_name`, `api_encryption`) comes from the Stream Viewer note, not from the Home Assistant source (CP9).
+- That `NsdManager` registration works on Google TV without holding a multicast lock (CP9). The permission `CHANGE_WIFI_MULTICAST_STATE` is already declared.
+- What Home Assistant does with `network`, and whether it follows a changed port from the record (CP9).
+- That the record is registered again after a real change between Wi-Fi and Ethernet, and that a replaced record does not come back as 'name (2)'.
+- That Android removes the record when the process dies before `EsphomeHost.stop()` has finished. The stop runs on its own thread, so a service that ends at once may not finish it.
+- The commit hash of Glassworks in `THIRD_PARTY_NOTICES.md` was copied from Stream Viewer's notice, not checked against the Glassworks repository.
+
 ## CI
 
 - `smoke-test.yml` and `reconcile-test.yml` now run their pull request trigger only for pull requests into `main` (pushes to `main` and manual runs are unchanged). Pull requests into `feature/esphome-integration` run `ci.yml` (build, unit tests, lint) and skip the emulator tests, which take 30 minutes or more each. The emulator tests run on the final pull request (#82) into `main`.
 - Whether branch protection on `main` or on the integration branch requires the two emulator checks cannot be read without admin rights. If it does, the CP0 pull request shows the check as missing and the protection needs the check removed for this branch.
-- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2. It expects 3 tests in `EsphomeInteropTest` since CP4: the device info, the entities with the Run setup now button, and the controls with every command. Since CP6 it also runs `EsphomeInteropNoiseTest` and expects 4 tests there. The check step reads both result files and fails if a count is wrong or a test was skipped.
+- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2. It expects 3 tests in `EsphomeInteropTest` since CP4: the device info, the entities with the Run setup now button, and the controls with every command. Since CP6 it also runs `EsphomeInteropNoiseTest` and expects 4 tests there. The check step reads both result files and fails if a count is wrong or a test was skipped. CP7 adds no interop test: the mDNS record is not something the client reads.
 
 ## Not supported
 
