@@ -2,6 +2,8 @@ name: Emulator smoke test
 
 on:
   pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
