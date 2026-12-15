@@ -9,10 +9,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="logo_small_dark.svg">
-  <img src="logo_small.svg" alt="adb-auto-enable logo" height="160">
+  <img src="logo_small.svg" alt="ADB Auto-Enable logo" height="160">
 </picture>
  
-# adb-auto-enable
+# ADB Auto-Enable
 
 
 </div>
