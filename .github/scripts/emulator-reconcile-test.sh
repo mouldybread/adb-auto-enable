@@ -4,7 +4,7 @@
 #   1. Port switching on (the default): Wi-Fi bounces and a cleared adb_wifi_enabled start no reconcile.
 #   2. Port switching off: switching the preference on the live app starts one run, a refused
 #      write ends it, and the run is not repeated (the "never loop on a refused write" rule).
-#   3. After the user approves the network, a service start puts adb_wifi_enabled back to 1 and it stays 1.
+#   3. After the user approves the network, a service start (am start-foreground-service) puts adb_wifi_enabled back to 1 and it stays 1.
 #   4. Network events start a reconcile while switching is off (warning only, see below).
 #   5. Turning switching back on removes the triggers again.
 # Finding the real wireless debugging port needs adbd's TLS listener and mDNS, which the emulator does
@@ -22,10 +22,16 @@ ACCESS_CODE=""
 
 step() { echo; echo "=== $*"; }
 
+# The log is cleared at the start of each phase, so what came before is kept in $LOG first.
+clear_log() {
+  adb logcat -d >> "$LOG" 2>&1 || true
+  adb logcat -c
+}
+
 dump_logs() {
-  adb logcat -d > "$LOG" 2>&1 || true
-  echo "--- ADBAutoEnable / AndroidRuntime logcat (last 120 lines) ---"
-  grep -E 'ADBAutoEnable|AndroidRuntime' "$LOG" | tail -n 120 || true
+  adb logcat -d >> "$LOG" 2>&1 || true
+  echo "--- ADBAutoEnable / AndroidRuntime logcat (last 150 lines) ---"
+  grep -E 'ADBAutoEnable|AndroidRuntime' "$LOG" | tail -n 150 || true
 }
 
 fail() {
@@ -78,6 +84,7 @@ read_access_code() {
 
 app_log() { adb logcat -d -s ADBAutoEnable:I; }
 count_log() { app_log | grep -c "$1" || true; }
+service_start_logged() { app_log | grep -q 'Started foreground service with notification'; }
 reconcile_started() { app_log | grep -q 'Reconcile starting'; }
 reconcile_finished() { app_log | grep -q 'Reconcile finished'; }
 network_trigger_logged() { app_log | grep -q 'Reconcile trigger: network'; }
@@ -159,7 +166,7 @@ ACCESS_CODE="$(read_access_code)" || fail "could not read the access code from t
 switching_is true || fail "port switching is not on by default"
 
 step "Phase 1: port switching on, nothing may start a reconcile"
-adb logcat -c
+clear_log
 adb shell settings put global adb_wifi_enabled 0
 wifi_bounce
 sleep 20
@@ -168,7 +175,7 @@ N="$(count_log 'Reconcile')"
 echo "ok: no reconcile activity with port switching on"
 
 step "Phase 2: port switching off, the run starts once and a refused write is not repeated"
-adb logcat -c
+clear_log
 set_switching false
 wait_for "a run started after the preference changed" 20 reconcile_started || fail "no reconcile run started after port switching was turned off"
 wait_for "the run finished" 60 reconcile_finished || fail "the reconcile run did not finish within 120 s"
@@ -184,9 +191,10 @@ if prompt_launched; then
   wait_for "approved the pending prompt" 10 tap_allow || echo "::warning::Could not tap Allow on the pending prompt"
 fi
 adb shell settings put global adb_wifi_enabled 0
-adb logcat -c
-adb shell am start -W -n "$MAIN" > /dev/null
-adb shell input keyevent KEYCODE_HOME
+clear_log
+# Starting MainActivity again would only bring the existing activity forward, so start the service itself.
+adb shell am start-foreground-service -n "${PKG}/${SERVICE}"
+wait_for "the service handled the start command" 15 service_start_logged || fail "the service did not handle the start command"
 wait_for "a run started after the service start" 20 reconcile_started || fail "no reconcile run started after the service start"
 for _ in 1 2 3 4 5 6 7 8; do
   if prompt_launched && tap_allow; then
@@ -208,7 +216,7 @@ else
 fi
 
 step "Phase 4: a network event starts a reconcile while port switching is off"
-adb logcat -c
+clear_log
 wifi_bounce
 if wait_for "a network event started the reconcile" 15 network_trigger_logged; then
   :
@@ -219,7 +227,7 @@ fi
 step "Phase 5: turning port switching on removes the triggers"
 set_switching true
 sleep 5
-adb logcat -c
+clear_log
 adb shell settings put global adb_wifi_enabled 0
 wifi_bounce
 sleep 15
