@@ -75,15 +75,16 @@
             <div class="status-row">
                 <div class="status-label">Secure Settings:<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-secure" aria-expanded="false" aria-controls="help-secure" aria-label="Help: Secure Settings permission">?</button></div>
                 <div class="status-value" id="permission-status">Loading...</div>
+                <button type="button" id="secure-settings-retry-button" class="small hidden" data-action="retrySecureSettingsPermission" title="Request the permission again"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Retry</button>
             </div>
         </div>
+        <div id="last-status-detail" class="help-pop hidden" role="note"></div>
         <div id="help-secure" class="help-pop hidden" role="note">
             The Secure Settings permission lets the app turn wireless debugging on by itself.
             Without it, boot setup still works while wireless debugging is already on, and stops with a clear message when it is off.
             Some devices block this permission until a developer security option is allowed in the device settings.
         </div>
         <p class="hint hidden" id="wireless-debugging-hint">Wireless debugging is off. Requesting the permission needs the Wireless debugging switch in Developer options turned on. Legacy ADB over TCP is not enough.</p>
-        <button id="secure-settings-retry-button" class="hidden" data-action="retrySecureSettingsPermission"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Request Permission Again</button>
     </div>
     
     <div class="card-row">

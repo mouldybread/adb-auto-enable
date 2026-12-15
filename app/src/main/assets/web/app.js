@@ -142,6 +142,27 @@
             return status;
         }
         
+        // The "Last Boot Status" row shows one short badge, Success or Failed. Pressing it opens
+        // the full text under the status rows. A run that has not happened yet has no details.
+        // The badge is drawn again on every refresh, so it takes its open or closed state from
+        // the details box.
+        function renderLastStatus(data) {
+            const status = data.lastStatus || '';
+            const target = document.getElementById('last-status');
+            const detail = document.getElementById('last-status-detail');
+            if (!status || status === 'Not run yet') {
+                setHelp('last-status-detail', false);
+                target.innerHTML = '<span class="status compact">Not run yet</span>';
+                return;
+            }
+            const failed = /^Failed/.test(status);
+            const open = !detail.classList.contains('hidden');
+            detail.textContent = lastStatusText(data);
+            target.innerHTML = '<button type="button" class="status compact status-btn ' + (failed ? 'bad' : 'good') + '"' +
+                ' data-action="toggleHelp" data-arg="last-status-detail" aria-expanded="' + open + '"' +
+                ' aria-controls="last-status-detail">' + icon(failed ? 'x' : 'check') + (failed ? 'Failed' : 'Success') + '</button>';
+        }
+        
         // What the "Last recovery" line says. Only shown with port switching off, where the app
         // recovers by itself after network changes.
         function lastRecoveryText(data) {
@@ -202,7 +223,7 @@
                         document.getElementById('port-status').innerHTML =
                             badge(data.adb5555Available, data.adb5555Available ? 'Available' : 'Not available');
                     }
-                    document.getElementById('last-status').textContent = lastStatusText(data);
+                    renderLastStatus(data);
                     document.getElementById('current-port').textContent = lastKnownPortText(data);
                     
                     const portInput = document.getElementById('target-port-input');
@@ -217,15 +238,16 @@
                     
                     // The permission is a row in the status box. A granted permission shows as granted
                     // whether or not the device is paired. Without it, the row says "Pair first"
-                    // before pairing, and after pairing it says "Not granted" and the box shows the
-                    // button to ask again, with a note when Wireless debugging is off.
+                    // before pairing, and after pairing it says "Not granted", with a small Retry
+                    // button in the same row (like Reset Pairing) and a note when Wireless
+                    // debugging is off.
                     const granted = data.secureSettingsGranted === true;
                     const missing = data.isPaired && !granted;
-                    let permissionHtml = '<span class="status">Pair first</span>';
+                    let permissionHtml = '<span class="status compact">Pair first</span>';
                     if (granted) {
-                        permissionHtml = badge(true, 'Granted');
+                        permissionHtml = badge(true, 'Granted', 'compact');
                     } else if (data.isPaired) {
-                        permissionHtml = badge(false, 'Not granted');
+                        permissionHtml = badge(false, 'Not granted', 'compact');
                     }
                     document.getElementById('permission-status').innerHTML = permissionHtml;
                     document.getElementById('wireless-debugging-hint').classList.toggle('hidden', !(missing && !data.wirelessDebuggingOn));
@@ -751,7 +773,7 @@
         };
         
         document.addEventListener('click', function (event) {
-            if (!event.target.closest('.help-pop, .help-btn')) {
+            if (!event.target.closest('.help-pop, .help-btn, .status-btn')) {
                 closeHelp();
             }
             const button = event.target.closest('[data-action]');

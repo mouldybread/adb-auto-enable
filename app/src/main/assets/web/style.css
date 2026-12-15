@@ -111,11 +111,14 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .steps { margin: 10px 0 15px 0; padding-left: 22px; line-height: 1.5; }
 .steps li { margin-bottom: 6px; }
 .hint { font-size: 13px; color: var(--subheading); margin: 10px 0 0 0; }
-.help-pop { background: var(--instruction-bg); color: var(--text); padding: 12px 14px; border-radius: 4px; border-left: 4px solid var(--accent-line); margin: 10px 0; font-size: 14px; line-height: 1.45; }
+.help-pop { background: var(--instruction-bg); color: var(--text); padding: 12px 14px; border-radius: 4px; border-left: 4px solid var(--accent-line); margin: 10px 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .intro { background: var(--instruction-bg); color: var(--text); padding: 15px; border-radius: 4px; margin: 10px 0; }
 .form-message { background: var(--bad-bg); color: var(--bad-text); padding: 10px; border-radius: 4px; margin: 10px 0; }
 .status { padding: 8px; border-radius: 4px; margin: 5px 0; display: inline-flex; align-items: center; }
 .status.compact { padding: 4px 10px; font-size: 13px; margin: 0; }
+button.status-btn { font-family: inherit; border: none; cursor: pointer; }
+button.status-btn::after { content: "\25BE"; margin-left: 6px; }
+button.status-btn[aria-expanded="true"]::after { content: "\25B4"; }
 .status .icon { margin-right: 0.3em; }
 .status.good { background: var(--good-bg); color: var(--good-text); }
 .status.bad { background: var(--bad-bg); color: var(--bad-text); }
