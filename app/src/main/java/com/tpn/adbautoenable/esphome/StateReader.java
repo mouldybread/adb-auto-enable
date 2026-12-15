@@ -12,6 +12,8 @@ import java.util.function.Supplier;
  * are read on every call. The two probes (the target port answers, the port ADB is on) are
  * read at most every 15 seconds, and the uptime at most every 60 seconds; in between the last
  * answer is reused. A value that cannot be read or is not known is missing, never a guess.
+ * The state of the two controls that have one (the switch and the number) is read only when
+ * the caller says the controls are on.
  */
 public final class StateReader {
     public static final long PROBE_INTERVAL_MS = 15000L;
@@ -37,8 +39,13 @@ public final class StateReader {
         this(source, () -> System.nanoTime() / 1000000L);
     }
 
-    /** The value of every entity except the button, in the order of the catalog. */
-    public synchronized Map<Entity, StateValue> read() {
+    /** The value of every entity except the buttons, controls not included. */
+    public Map<Entity, StateValue> read() {
+        return read(false);
+    }
+
+    /** The value of every entity except the buttons, in the order of the catalog. */
+    public synchronized Map<Entity, StateValue> read(boolean controlsOn) {
         long now = clock.getAsLong();
         if (!probed || now - probedAt >= PROBE_INTERVAL_MS) {
             targetPort = readFlag(source::targetPortAnswers);
@@ -58,7 +65,7 @@ public final class StateReader {
             run = null;
         }
         Map<Entity, StateValue> values = new LinkedHashMap<>();
-        for (Entity entity : EntityCatalog.all()) {
+        for (Entity entity : EntityCatalog.listed(controlsOn)) {
             if (entity.kind != Entity.Kind.BUTTON) {
                 values.put(entity, valueOf(entity.objectId, run));
             }
@@ -103,6 +110,10 @@ public final class StateReader {
                 return readText(source::lastRecovery);
             case EntityCatalog.ANDROID_VERSION:
                 return readText(source::androidVersion);
+            case EntityCatalog.PORT_SWITCHING:
+                return readFlag(source::portSwitchingOn);
+            case EntityCatalog.TARGET_PORT:
+                return readTargetPortSetting();
             default:
                 return StateValue.MISSING;
         }
@@ -128,6 +139,15 @@ public final class StateReader {
     private StateValue readPort() {
         try {
             int port = source.adbPort();
+            return port > 0 ? StateValue.number(port) : StateValue.MISSING;
+        } catch (Throwable t) {
+            return StateValue.MISSING;
+        }
+    }
+
+    private StateValue readTargetPortSetting() {
+        try {
+            int port = source.targetPortSetting();
             return port > 0 ? StateValue.number(port) : StateValue.MISSING;
         } catch (Throwable t) {
             return StateValue.MISSING;

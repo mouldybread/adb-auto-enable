@@ -3,14 +3,19 @@ package com.tpn.adbautoenable.esphome;
 import com.tpn.adbautoenable.esphome.protocol.EntityMessages;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * The entities of CP3: the read-only ones and the Run setup now button. The object ids and names
- * are those of the table in docs/design/esphome.md. The controls (CP4) are not here yet.
+ * The entities. The 16 of CP3 (the read-only ones and the Run setup now button) are listed
+ * whenever the feature is on. The five controls of CP4 (three buttons, a switch and a number)
+ * are listed only while the controls setting is on. The object ids and names are those of the
+ * table in docs/design/esphome.md.
  */
 public final class EntityCatalog {
     public static final String WIRELESS_DEBUGGING = "wireless_debugging";
@@ -30,7 +35,16 @@ public final class EntityCatalog {
     public static final String ANDROID_VERSION = "android_version";
     public static final String RUN_SETUP = "run_setup";
 
+    public static final String SWITCH_PORT = "switch_port";
+    public static final String FIND_PORT = "find_port";
+    public static final String REQUEST_PERMISSION = "request_permission";
+    public static final String PORT_SWITCHING = "port_switching";
+    public static final String TARGET_PORT = "target_port";
+
     private static final List<Entity> ALL;
+    private static final List<Entity> CONTROLS;
+    private static final List<Entity> WITH_CONTROLS;
+    private static final Set<String> CONTROL_IDS;
     private static final Map<Integer, Entity> BY_KEY;
     private static final Map<String, Entity> BY_OBJECT_ID;
 
@@ -60,9 +74,19 @@ public final class EntityCatalog {
         list.add(Entity.textSensor(ANDROID_VERSION, "Android version", diagnostic));
         list.add(Entity.button(RUN_SETUP, "Run setup now"));
 
+        List<Entity> controls = new ArrayList<>();
+        controls.add(Entity.button(SWITCH_PORT, "Switch port now"));
+        controls.add(Entity.button(FIND_PORT, "Find port now"));
+        controls.add(Entity.button(REQUEST_PERMISSION, "Request Secure Settings permission"));
+        controls.add(Entity.configSwitch(PORT_SWITCHING, "Port switching"));
+        controls.add(Entity.configNumber(TARGET_PORT, "Target port", 1f, 65535f, 1f));
+
+        List<Entity> both = new ArrayList<>(list);
+        both.addAll(controls);
+
         Map<Integer, Entity> byKey = new HashMap<>();
         Map<String, Entity> byObjectId = new HashMap<>();
-        for (Entity entity : list) {
+        for (Entity entity : both) {
             if (byKey.put(entity.key, entity) != null) {
                 throw new IllegalStateException("two entities share the key " + entity.key);
             }
@@ -71,23 +95,42 @@ public final class EntityCatalog {
             }
         }
         ALL = Collections.unmodifiableList(list);
+        CONTROLS = Collections.unmodifiableList(controls);
+        WITH_CONTROLS = Collections.unmodifiableList(both);
+        CONTROL_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+                SWITCH_PORT, FIND_PORT, REQUEST_PERMISSION, PORT_SWITCHING, TARGET_PORT)));
         BY_KEY = Collections.unmodifiableMap(byKey);
         BY_OBJECT_ID = Collections.unmodifiableMap(byObjectId);
     }
 
     private EntityCatalog() {}
 
-    /** Every entity, in the order the list is sent. */
+    /** The 16 entities that are listed whenever the feature is on, in the order the list is sent. */
     public static List<Entity> all() {
         return ALL;
     }
 
-    /** The entity with this key, or null. */
+    /** The five controls, in the order they are sent after the others. */
+    public static List<Entity> controls() {
+        return CONTROLS;
+    }
+
+    /** What the list holds: the 16, and the five controls after them when controls are on. */
+    public static List<Entity> listed(boolean controlsOn) {
+        return controlsOn ? WITH_CONTROLS : ALL;
+    }
+
+    /** True for the five controls, false for everything else. */
+    public static boolean isControl(Entity entity) {
+        return entity != null && CONTROL_IDS.contains(entity.objectId);
+    }
+
+    /** The entity with this key, controls included, or null. */
     public static Entity byKey(int key) {
         return BY_KEY.get(key);
     }
 
-    /** The entity with this object id, or null. */
+    /** The entity with this object id, controls included, or null. */
     public static Entity byObjectId(String objectId) {
         return BY_OBJECT_ID.get(objectId);
     }

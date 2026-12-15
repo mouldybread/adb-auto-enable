@@ -1,5 +1,7 @@
 package com.tpn.adbautoenable.esphome;
 
+import com.tpn.adbautoenable.TargetPortRule;
+import com.tpn.adbautoenable.esphome.protocol.ControlMessages;
 import com.tpn.adbautoenable.esphome.protocol.EntityMessages;
 import com.tpn.adbautoenable.esphome.protocol.Message;
 import com.tpn.adbautoenable.esphome.protocol.MessageDecoder;
@@ -25,7 +27,8 @@ import java.util.Map;
 
 /**
  * The ESPHome native API server: plaintext frames, the hello, device info, ping, disconnect, the
- * entity list, state pushes and the Run setup now button. It binds the first free port from 6053
+ * entity list, state pushes, the Run setup now button and, while the controls setting is on,
+ * the controls (three buttons, a switch and a number). It binds the first free port from 6053
  * (see PortFallback), takes a few clients at most, and does no work for a client that has not
  * said hello. It never touches the main thread: one accept thread, one thread for each client
  * and, while the server has a state source, one thread that pushes state once a second to the
@@ -38,6 +41,13 @@ import java.util.Map;
  * A server built without a state source lists no entities and pushes no state. The timeouts are
  * per read, so a client that sends one byte at a time can hold a slot; with 4 slots and a local
  * network that is accepted, as in Stream Viewer.
+ *
+ * Controls: the state source says whether they are on, and is asked every time, so a change of
+ * the setting takes effect at once for commands. A command for an entity that is not listed (a
+ * control while the controls are off, or a key that is not an entity), or that carries a device
+ * id, is ignored. A command message that cannot be decoded closes the connection. A target port
+ * that is not a whole number from 1 to 65535 is refused. When the setting changes, the state
+ * thread closes every client, so that Home Assistant connects again and reads the new list.
  */
 public final class EsphomeServer {
     public static final String ESPHOME_VERSION = "2026.11.3";
@@ -51,7 +61,7 @@ public final class EsphomeServer {
     public static final int IDLE_TIMEOUT_MS = 120000;
     /** How often changed state is pushed to the clients that subscribed. */
     public static final int STATE_TICK_MS = 1000;
-    /** The least time between two Run setup now presses that go through. */
+    /** The least time between two presses of the same button that go through. */
     public static final long BUTTON_INTERVAL_MS = 30000L;
     private static final int DRAIN_TIMEOUT_MS = 200;
     private static final int DRAIN_LIMIT_BYTES = 64 * 1024;
@@ -61,7 +71,6 @@ public final class EsphomeServer {
     private final boolean allowPlaintext;
     private final EsphomeLog log;
     private final AdbStateSource source;
-    private final List<Entity> entities;
     private final StateReader reader;
 
     private int firstPort = EsphomeSettings.PREFERRED_PORT;
@@ -74,7 +83,8 @@ public final class EsphomeServer {
 
     private final Object lock = new Object();
     private final List<Client> clients = new ArrayList<>();
-    private volatile PressLimiter limiter = new PressLimiter(BUTTON_INTERVAL_MS);
+    private volatile Map<String, PressLimiter> limiters = Collections.emptyMap();
+    private volatile boolean controlsSeen;
     private ServerSocket serverSocket;
     private Thread acceptThread;
     private Thread tickThread;
@@ -95,7 +105,6 @@ public final class EsphomeServer {
         this.allowPlaintext = allowPlaintext;
         this.log = log == null ? EsphomeLog.NONE : log;
         this.source = source;
-        this.entities = source == null ? Collections.<Entity>emptyList() : EntityCatalog.all();
         this.reader = source == null ? null : new StateReader(source);
     }
 
@@ -125,7 +134,7 @@ public final class EsphomeServer {
         return this;
     }
 
-    /** For the tests: the least time between two button presses. Call before start(). */
+    /** For the tests: the least time between two presses of the same button. Call before start(). */
     public EsphomeServer withButtonInterval(long ms) {
         this.buttonIntervalMs = ms;
         return this;
@@ -149,7 +158,13 @@ public final class EsphomeServer {
             final ServerSocket server = bound.value;
             serverSocket = server;
             boundPort = bound.port;
-            limiter = new PressLimiter(buttonIntervalMs);
+            Map<String, PressLimiter> made = new HashMap<>();
+            for (String id : new String[] {EntityCatalog.RUN_SETUP, EntityCatalog.SWITCH_PORT,
+                    EntityCatalog.FIND_PORT, EntityCatalog.REQUEST_PERMISSION}) {
+                made.put(id, new PressLimiter(buttonIntervalMs));
+            }
+            limiters = made;
+            controlsSeen = controlsOn();
             acceptThread = new Thread(() -> acceptLoop(server), "esphome-accept");
             acceptThread.setDaemon(true);
             acceptThread.start();
@@ -230,6 +245,18 @@ public final class EsphomeServer {
         }
     }
 
+    /** Whether the controls are on now. A source that throws counts as off. */
+    private boolean controlsOn() {
+        if (source == null) {
+            return false;
+        }
+        try {
+            return source.controlsEnabled();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static ServerSocket bind(int port) throws IOException {
         ServerSocket socket = new ServerSocket();
         try {
@@ -295,7 +322,10 @@ public final class EsphomeServer {
         thread.start();
     }
 
-    /** Pushes the changed state to every subscribed client, once for each tick, until stopped. */
+    /**
+     * Once for each tick, until stopped: closes every client when the controls setting changed,
+     * and otherwise pushes the changed state to every subscribed client.
+     */
     private void tickLoop() {
         while (!isStopped()) {
             try {
@@ -307,14 +337,31 @@ public final class EsphomeServer {
                 return;
             }
             try {
-                pushToSubscribers();
+                boolean now = controlsOn();
+                if (now != controlsSeen) {
+                    controlsSeen = now;
+                    log.info("The controls setting changed: closing the clients so that Home Assistant reloads the entities");
+                    closeClients();
+                    continue;
+                }
+                pushToSubscribers(now);
             } catch (RuntimeException e) {
                 log.warn("The state push failed (" + e.getClass().getSimpleName() + ")");
             }
         }
     }
 
-    private void pushToSubscribers() {
+    private void closeClients() {
+        List<Client> snapshot;
+        synchronized (lock) {
+            snapshot = new ArrayList<>(clients);
+        }
+        for (Client client : snapshot) {
+            client.close();
+        }
+    }
+
+    private void pushToSubscribers(boolean controlsOn) {
         List<Client> snapshot;
         synchronized (lock) {
             snapshot = new ArrayList<>(clients);
@@ -328,24 +375,32 @@ public final class EsphomeServer {
         if (subscribed.isEmpty()) {
             return;
         }
-        Map<Entity, StateValue> states = reader.read();
+        Map<Entity, StateValue> states = reader.read(controlsOn);
         for (Client client : subscribed) {
             client.pushStates(states, false);
         }
     }
 
     /**
-     * The Run setup now button. A press is ignored when it carries a device id (this device has
-     * none), names a key that is not the button, or comes too soon after the last one that went
-     * through. The state source starts the work on its own thread and returns at once.
+     * A button press. It is ignored when it carries a device id (this device has none), names a
+     * key that is not a button, names one of the three control buttons while the controls are
+     * off, or comes too soon after the last press of the same button that went through. The
+     * state source starts the work on its own thread and returns at once.
      */
     private void handleButton(EntityMessages.ButtonCommand command) {
         if (source == null || command.deviceId != 0) {
             return;
         }
         Entity entity = EntityCatalog.byKey(command.key);
-        if (entity == null || entity.kind != Entity.Kind.BUTTON
-                || !EntityCatalog.RUN_SETUP.equals(entity.objectId)) {
+        if (entity == null || entity.kind != Entity.Kind.BUTTON) {
+            return;
+        }
+        if (EntityCatalog.isControl(entity) && !controlsOn()) {
+            log.info("Ignored a button press: the controls are off");
+            return;
+        }
+        PressLimiter limiter = limiters.get(entity.objectId);
+        if (limiter == null) {
             return;
         }
         if (!limiter.tryPress()) {
@@ -353,10 +408,85 @@ public final class EsphomeServer {
             return;
         }
         try {
-            source.runSetupNow();
-            log.info("Run setup now was pressed from Home Assistant");
+            switch (entity.objectId) {
+                case EntityCatalog.RUN_SETUP:
+                    source.runSetupNow();
+                    log.info("Run setup now was pressed from Home Assistant");
+                    break;
+                case EntityCatalog.SWITCH_PORT:
+                    source.switchPortNow();
+                    log.info("Switch port now was pressed from Home Assistant");
+                    break;
+                case EntityCatalog.FIND_PORT:
+                    source.findPortNow();
+                    log.info("Find port now was pressed from Home Assistant");
+                    break;
+                case EntityCatalog.REQUEST_PERMISSION:
+                    source.requestPermissionNow();
+                    log.info("Request Secure Settings permission was pressed from Home Assistant");
+                    break;
+                default:
+                    break;
+            }
         } catch (RuntimeException e) {
-            log.warn("Run setup now could not start (" + e.getClass().getSimpleName() + ")");
+            log.warn("A button action could not start (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /** The Port switching switch. Ignored for another key or device id, or with the controls off. */
+    private void handleSwitch(ControlMessages.SwitchCommand command) {
+        if (source == null || command.deviceId != 0) {
+            return;
+        }
+        Entity entity = EntityCatalog.byKey(command.key);
+        if (entity == null || entity.kind != Entity.Kind.SWITCH
+                || !EntityCatalog.PORT_SWITCHING.equals(entity.objectId)) {
+            return;
+        }
+        if (!controlsOn()) {
+            log.info("Ignored a switch command: the controls are off");
+            return;
+        }
+        try {
+            source.setPortSwitching(command.state);
+            log.info("Port switching was set to " + command.state + " from Home Assistant");
+        } catch (RuntimeException e) {
+            log.warn("Port switching could not be set (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /**
+     * The Target port number. Ignored for another key or device id, or with the controls off. A
+     * value that is not a whole number from 1 to 65535 (a fraction, NaN, infinity, out of range)
+     * is refused and nothing is saved.
+     */
+    private void handleNumber(ControlMessages.NumberCommand command) {
+        if (source == null || command.deviceId != 0) {
+            return;
+        }
+        Entity entity = EntityCatalog.byKey(command.key);
+        if (entity == null || entity.kind != Entity.Kind.NUMBER
+                || !EntityCatalog.TARGET_PORT.equals(entity.objectId)) {
+            return;
+        }
+        if (!controlsOn()) {
+            log.info("Ignored a number command: the controls are off");
+            return;
+        }
+        int port = TargetPortRule.fromNumber(command.state);
+        if (port < 0) {
+            log.info("Refused a target port: it is not a whole number from " + TargetPortRule.MIN
+                    + " to " + TargetPortRule.MAX);
+            return;
+        }
+        try {
+            if (source.setTargetPort(port)) {
+                log.info("The target port was set to " + port + " from Home Assistant");
+            } else {
+                log.warn("The target port was not accepted");
+            }
+        } catch (RuntimeException e) {
+            log.warn("The target port could not be set (" + e.getClass().getSimpleName() + ")");
         }
     }
 
@@ -456,8 +586,10 @@ public final class EsphomeServer {
                         send(deviceInfo());
                         break;
                     case MessageIds.LIST_ENTITIES_REQUEST:
-                        for (Entity entity : entities) {
-                            send(entity.listMessage());
+                        if (source != null) {
+                            for (Entity entity : EntityCatalog.listed(controlsOn())) {
+                                send(entity.listMessage());
+                            }
                         }
                         send(new Messages.Empty(MessageIds.LIST_ENTITIES_DONE_RESPONSE));
                         break;
@@ -465,12 +597,18 @@ public final class EsphomeServer {
                         if (reader != null) {
                             // The flag is set after the first push, so the state thread cannot
                             // send the same full set a second time in between.
-                            pushStates(reader.read(), true);
+                            pushStates(reader.read(controlsOn()), true);
                             subscribed = true;
                         }
                         break;
                     case MessageIds.BUTTON_COMMAND_REQUEST:
                         handleButton((EntityMessages.ButtonCommand) message);
+                        break;
+                    case MessageIds.SWITCH_COMMAND_REQUEST:
+                        handleSwitch((ControlMessages.SwitchCommand) message);
+                        break;
+                    case MessageIds.NUMBER_COMMAND_REQUEST:
+                        handleNumber((ControlMessages.NumberCommand) message);
                         break;
                     case MessageIds.DEVICE_CAPABILITIES_REQUEST:
                         send(new Messages.Empty(MessageIds.DEVICE_CAPABILITIES_RESPONSE));
