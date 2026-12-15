@@ -117,9 +117,13 @@ public final class ProtoReader {
                 requireBytes(8);
                 pos += 8;
                 break;
-            case ProtoWriter.WIRE_LENGTH_DELIMITED:
-                pos += readLength();
+            case ProtoWriter.WIRE_LENGTH_DELIMITED: {
+                // Read the length first: in "pos += readLength()" Java takes the old value of pos
+                // before the call, which would drop the bytes of the length itself.
+                int length = readLength();
+                pos += length;
                 break;
+            }
             case ProtoWriter.WIRE_FIXED32:
                 requireBytes(4);
                 pos += 4;

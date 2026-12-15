@@ -93,7 +93,8 @@ public class PlainFramesTest {
 
     @Test public void refusesAPayloadOverTheLimitBeforeReadingIt() throws Exception {
         assertRefused(() -> PlainFrames.read(stream("00 81 80 04 07")));
-        assertEquals(65540, PlainFrames.encode(1, new byte[PlainFrames.MAX_PAYLOAD]).length);
+        // 65536 bytes need a 3-byte size, so the frame is 1 + 3 + 1 + 65536 bytes.
+        assertEquals(65541, PlainFrames.encode(1, new byte[PlainFrames.MAX_PAYLOAD]).length);
         assertRefused(() -> PlainFrames.encode(1, new byte[PlainFrames.MAX_PAYLOAD + 1]));
     }
 
