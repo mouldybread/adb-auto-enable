@@ -178,15 +178,24 @@
                         document.getElementById('paired-card').style.display = 'none';
                     }
                     
-                    // Only shown once paired, when the app does not hold the permission. With the
-                    // permission, or before pairing, nothing about it is shown.
-                    if (data.isPaired && data.secureSettingsGranted === false) {
-                        document.getElementById('secure-settings-card').style.display = 'block';
-                        document.getElementById('wireless-debugging-status').innerHTML =
-                            badge(!!data.wirelessDebuggingOn, data.wirelessDebuggingOn ? 'On' : 'Off');
-                    } else {
-                        document.getElementById('secure-settings-card').style.display = 'none';
+                    // The permission box is always shown. A granted permission shows as granted
+                    // whether or not the device is paired. Without it, the box says "Pair first"
+                    // before pairing, and after pairing it shows the Wireless debugging state and
+                    // the button to ask again.
+                    const granted = data.secureSettingsGranted === true;
+                    const missing = data.isPaired && !granted;
+                    let permissionHtml = '<span class="status">Pair first</span>';
+                    if (granted) {
+                        permissionHtml = badge(true, 'Granted');
+                    } else if (data.isPaired) {
+                        permissionHtml = badge(false, 'Not granted');
                     }
+                    document.getElementById('permission-status').innerHTML = permissionHtml;
+                    document.getElementById('wireless-debugging-status').innerHTML =
+                        badge(!!data.wirelessDebuggingOn, data.wirelessDebuggingOn ? 'On' : 'Off');
+                    document.getElementById('wireless-debugging-row').classList.toggle('hidden', !missing);
+                    document.getElementById('wireless-debugging-hint').classList.toggle('hidden', !(missing && !data.wirelessDebuggingOn));
+                    document.getElementById('secure-settings-retry-button').classList.toggle('hidden', !missing);
                     
                     // "Switch Now" sits in the port card and only shows when the target port is not
                     // available and port switching is on.
