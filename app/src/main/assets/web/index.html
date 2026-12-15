@@ -47,6 +47,7 @@
             <div class="status-row">
                 <div class="status-label">Pairing Status:</div>
                 <div class="status-value" id="pairing-status">Loading...</div>
+                <button type="button" id="reset-pairing-button" class="danger small hidden" data-action="resetPairing"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>Reset Pairing</button>
             </div>
             <div class="status-row">
                 <div class="status-label">ADB Target Port:</div>
@@ -72,21 +73,17 @@
     <div class="card" id="pairing-card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Initial Pairing (One-Time Setup)</h2>
         <ol class="steps">
-            <li>On your Android device, go to <strong>Settings → Developer Options → Wireless Debugging</strong>, then tap <strong>"Pair device with pairing code"</strong>.</li>
-            <li>Copy the pairing code and port shown on the device and enter them below.</li>
+            <li>On the device, open <strong>Settings → Developer options → Wireless debugging</strong>.</li>
+            <li>Tap <strong>Pair device with pairing code</strong>.</li>
+            <li>Enter the code and port it shows here.</li>
         </ol>
         <div class="form-row">
-            <input type="text" id="pair-code" placeholder="Pairing Code" />
-            <input type="number" id="pair-port" placeholder="Pairing Port" />
-            <button data-action="pairDevice"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Pair Device</button>
+            <input type="text" id="pair-code" placeholder="Pairing Code" inputmode="numeric" pattern="[0-9]*" autocomplete="off" />
+            <input type="number" id="pair-port" placeholder="Pairing Port" inputmode="numeric" autocomplete="off" />
+            <button id="pair-button" data-action="pairDevice" disabled><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Pair Device</button>
         </div>
-        <p class="hint">After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</p>
-    </div>
-    
-    <div class="card hidden" id="paired-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Device Paired</h2>
-        <p class="hint">Your device is paired and ready to use.</p>
-        <button data-action="resetPairing" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>Reset Pairing</button>
+        <div id="pair-result" class="status hidden" role="status"></div>
+        <p class="hint">After pairing, the app tries to grant itself the Secure Settings permission. The Permission box below shows the outcome.</p>
     </div>
     
     <div class="card" id="secure-settings-card">

@@ -95,6 +95,7 @@ button:disabled, button:disabled:hover { opacity: 0.5; cursor: not-allowed; filt
 button.secondary { background: var(--btn-secondary); }
 button.warning { background: var(--btn-warning); }
 button.danger { background: var(--btn-danger); }
+button.small { padding: 4px 10px; font-size: 13px; }
 button.theme-toggle { background: var(--toggle-bg); color: var(--toggle-text); margin: 0; padding: 6px 12px; font-size: 14px; flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; }
 button.theme-toggle .icon { margin-right: 0.4em; }
 button.help-btn { width: 28px; height: 28px; padding: 0; margin: 0 0 0 10px; border-radius: 50%; font-size: 14px; font-weight: bold; line-height: 1; vertical-align: middle; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
@@ -112,6 +113,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .status .icon { margin-right: 0.3em; }
 .status.good { background: var(--good-bg); color: var(--good-text); }
 .status.bad { background: var(--bad-bg); color: var(--bad-text); }
+#pair-result { margin: 10px 0 0 0; }
 code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-family: monospace; display: block; margin: 10px 0; white-space: pre-wrap; word-break: break-all; }
 .instruction { background: var(--instruction-bg); padding: 15px; border-radius: 4px; margin: 10px 0; }
 .success:not(.status-bar) { background: var(--good-bg); color: var(--good-text); padding: 10px; border-radius: 4px; margin: 10px 0; display: none; }

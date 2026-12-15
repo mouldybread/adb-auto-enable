@@ -69,6 +69,33 @@
             textEl.textContent = text;
         }
         
+        // The pairing outcome also shows under the pairing fields, as an icon and a word, so it
+        // is next to the thing the user just did and not only in the bar at the top.
+        function setPairResult(ok, text) {
+            const el = document.getElementById('pair-result');
+            el.className = 'status ' + (ok ? 'good' : 'bad');
+            el.innerHTML = icon(ok ? 'check' : 'x');
+            el.appendChild(document.createTextNode(text));
+        }
+        
+        function clearPairResult() {
+            const el = document.getElementById('pair-result');
+            el.className = 'status hidden';
+            el.textContent = '';
+        }
+        
+        // The Pair button stays off until both the code and the port are filled in.
+        function updatePairButton() {
+            const code = document.getElementById('pair-code').value.trim();
+            const port = document.getElementById('pair-port').value.trim();
+            document.getElementById('pair-button').disabled = !(code && port);
+        }
+        
+        function onPairInput() {
+            clearPairResult();
+            updatePairButton();
+        }
+        
         // What the "Last known port" box says. A port that answers always wins; otherwise the
         // boot state explains why there is none. A failed run shows "Not found" even when a port
         // is stored, because that port is old (Fixes #62). A known port that stopped answering
@@ -170,13 +197,10 @@
                         portInput.value = data.targetPort;
                     }
                     
-                    if (data.isPaired) {
-                        document.getElementById('pairing-card').style.display = 'none';
-                        document.getElementById('paired-card').style.display = 'block';
-                    } else {
-                        document.getElementById('pairing-card').style.display = 'block';
-                        document.getElementById('paired-card').style.display = 'none';
-                    }
+                    // Pairing needs one card. Once paired it goes away, and the status card shows the
+                    // paired state with a small Reset Pairing button in the same row.
+                    document.getElementById('pairing-card').style.display = data.isPaired ? 'none' : 'block';
+                    document.getElementById('reset-pairing-button').classList.toggle('hidden', !data.isPaired);
                     
                     // The permission box is always shown. A granted permission shows as granted
                     // whether or not the device is paired. Without it, the box says "Pair first"
@@ -390,6 +414,10 @@
                 .then(data => {
                     if (data.success) {
                         showResult(data.message, true);
+                        clearPairResult();
+                        document.getElementById('pair-code').value = '';
+                        document.getElementById('pair-port').value = '';
+                        updatePairButton();
                         setTimeout(refreshStatus, 3000);
                     } else {
                         showResult('Reset failed: ' + (data.error || 'Unknown error'), false);
@@ -402,27 +430,42 @@
         }
         
         function pairDevice() {
-            const port = document.getElementById('pair-port').value;
-            const code = document.getElementById('pair-code').value;
+            const port = document.getElementById('pair-port').value.trim();
+            const code = document.getElementById('pair-code').value.trim();
             
+            if (!port || !code) {
+                updatePairButton();
+                return;
+            }
+            
+            document.getElementById('pair-button').disabled = true;
             showActivity('Pairing device and requesting self-grant permissions...');
             
             fetch('/api/pair', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-                body: 'port=' + port + '&code=' + code
+                body: 'port=' + encodeURIComponent(port) + '&code=' + encodeURIComponent(code)
             })
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
-                    showResult(data.message, true);
+                    const message = data.message || 'Device paired';
+                    showResult(message, true);
+                    setPairResult(true, message);
+                    document.getElementById('pair-code').value = '';
                     setTimeout(refreshStatus, 2000);
                 } else {
-                    showResult(data.error || 'Pairing failed', false);
+                    const message = data.error || 'Pairing failed';
+                    showResult(message, false);
+                    setPairResult(false, message);
                 }
             })
             .catch(e => {
                 showResult('Error: ' + e.message, false);
+                setPairResult(false, 'Error: ' + e.message);
+            })
+            .finally(() => {
+                updatePairButton();
             });
         }
         
@@ -519,6 +562,9 @@
                 }, 3000);
             }
         }
+        
+        document.getElementById('pair-code').addEventListener('input', onPairInput);
+        document.getElementById('pair-port').addEventListener('input', onPairInput);
         
         refreshStatus();
         refreshLogs();
