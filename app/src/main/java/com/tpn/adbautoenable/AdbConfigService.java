@@ -307,7 +307,7 @@ public class AdbConfigService extends Service {
 
     private void startWebServer() {
         try {
-            webServer = new WebServer(this, WEB_SERVER_PORT);
+            webServer = new TlsWebServer(this, WEB_SERVER_PORT);
             webServer.start();
             Log.i(TAG, "Web server started on port " + WEB_SERVER_PORT);
         } catch (IOException e) {
