@@ -143,6 +143,8 @@ public class WebServer extends NanoHTTPD {
             return serveAsset("web/login.js", "application/javascript; charset=utf-8");
         } else if (uri.equals("/theme.js")) {
             return serveAsset("web/theme.js", "application/javascript; charset=utf-8");
+        } else if (uri.equals("/logo.svg")) {
+            return serveAsset("web/logo.svg", "image/svg+xml; charset=utf-8");
         } else if (uri.equals("/session.js")) {
             return serveAsset("web/session.js", "application/javascript; charset=utf-8");
         }

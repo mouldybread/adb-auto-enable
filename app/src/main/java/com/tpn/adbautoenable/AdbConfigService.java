@@ -736,7 +736,7 @@ public class AdbConfigService extends Service {
         return new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("ADB Auto-Enable")
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.ic_menu_preferences)
+                .setSmallIcon(R.drawable.ic_notification)
                 .build();
     }
 
