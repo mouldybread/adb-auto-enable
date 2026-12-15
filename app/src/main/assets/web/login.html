@@ -10,13 +10,17 @@
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+        <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+    </svg>
+
     <div class="page-header">
         <h1><img src="/logo.svg" alt="" width="36" height="36" align="middle"> ADB Auto-Enable</h1>
-        <button type="button" id="theme-toggle" class="theme-toggle">🌓 Auto</button>
+        <button type="button" id="theme-toggle" class="theme-toggle">Theme</button>
     </div>
 
     <div class="card">
-        <h2>🔑 Access code required</h2>
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Access code required</h2>
         <div class="instruction">
             Enter the 6-digit access code shown on the device, on the main screen of the ADB Auto-Enable app.
         </div>
