@@ -1,6 +1,6 @@
 # ESPHome integration: design note
 
-Status: CP4. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)'.
+Status: CP6. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)', CP6 (the encryption) in 'Encryption (built in CP6)'. CP5 was dropped.
 
 ## Goal
 
@@ -9,7 +9,7 @@ The app speaks the ESPHome native API and advertises itself over mDNS, so Home A
 ## Decisions
 
 - Language: Java, same style as the existing code. No Kotlin, no new Gradle plugin, no new dependency.
-- `minSdk` stays 34. X25519 comes from the platform first (`XDH`), then BouncyCastle (already a dependency), and is written by hand only if both fail. CP6 decides on the emulator.
+- `minSdk` stays 34. X25519 is chosen at run time (CP6): the platform (`XDH`) first, then BouncyCastle's raw routine (already a dependency), then a routine written by hand, each checked against the RFC 7748 vectors the first time it is used.
 - The key is the ESPHome Noise key: 32 random bytes, base64, `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. No password login (removed from ESPHome in 2026.1.0; message ids 3 and 4 are reserved and never used). Setting the key from a client (ids 124 and 125) is not built.
 - The key, the device name and the MAC live in the device-protected preferences file `ADBAutoEnablePrefs`, like the access code.
 - Release builds accept encrypted connections only. Plaintext is for debug builds and the CI client. A debug build is told by `ApplicationInfo.FLAG_DEBUGGABLE` at run time, so `buildFeatures.buildConfig` stays off. `app/build.gradle.kts` has no `buildFeatures` block, and the debug build type only sets `applicationIdSuffix`.
@@ -125,11 +125,31 @@ The message ids are those of the android-stream-viewer note, which read them fro
 - The attribute names used by the interop client (`switch_command`, `number_command`, and `min_value`, `max_value` and `step` of the number) were written from memory of aioesphomeapi 46.34.0; the `esphome-interop` job is the first run.
 - Nothing for CP4 was built or run on a device at the time of writing; the setting has no control on the web page until CP8.
 
+## Encryption (built in CP6)
+
+The code is in `esphome/noise` (the handshake, the frames, the ciphers) and `EsphomeKeyStore`, `NoiseChannel`, `PlainChannel` and `EsphomeServer` in `esphome`. It is a Java port of Stream Viewer's `Noise.kt` and the encrypted part of its server. Nothing here was built or run when this was written.
+
+- **One port, both kinds.** The first byte of a connection says how it talks: `0x00` is a plaintext frame, `0x01` an encrypted frame. Any other byte closes the connection without an answer. Plaintext is served only when the server is built with `allowPlaintext` (a debuggable build, and the tests). Otherwise a plaintext client gets the reject frame for a bad indicator byte, which a client shows as 'this device needs encryption', and is closed.
+- **The handshake.** The client sends its hello as a frame (at most 128 bytes; its content is not read). The server answers with the server hello: the chosen protocol (1), the device name and the MAC address as 12 lower-case hex digits, each followed by a zero byte. The client's next frame is a status byte (0) and the first Noise message. The reply is a status byte (0) and the second message. The prologue is the text `NoiseAPIInit`, the length of the client hello as two bytes, and the client hello; the server hello is not part of it.
+- **After the handshake.** A message is a 16-bit type, a 16-bit size (both big-endian, not varints) and the payload, encrypted as one frame of at most 32768 bytes. Each direction has its own key and counter. A frame that fails its check does not move the counter, and a failed frame closes the connection. A message that is longer than its frame, or shorter than its header, also closes it.
+- **Reject frames.** A frame with a status byte of 1 and a text. The texts are those of Stream Viewer's server, which took them from ESPHome's `api_frame_helper_noise.cpp`; they were not read from ESPHome again in CP6. A wrong key or a changed prologue: 'Handshake MAC failure' (the text clients match to say that the key is wrong). A first byte of `0x00` when plaintext is not allowed: 'Bad indicator byte'. A handshake frame over 128 bytes, or a Noise message that is too short: 'Bad handshake packet len'. An empty frame: 'Empty handshake message'. A status byte other than 0: 'Bad handshake error byte'. The server shuts down its side first and reads for up to 200 ms before it closes, so that a reject frame is not lost to a reset.
+- **No usable key.** When there is no key, or it is not 32 bytes, or it is all zeros (the key ESPHome reserves for 'none'), or the supplier throws, no client can use encryption: the connection is closed without an answer, and the device info says `api_encryption_supported` false.
+- **The key.** `EsphomeKeyStore` keeps 32 random bytes as base64 under `esphome_noise_key` in `ADBAutoEnablePrefs`. It is made the first time it is asked for, on the supervisor thread when the server is created, so no disk write happens on the main thread. A stored value that is not 32 bytes of base64, or is all zeros, is replaced. `regenerate()` saves the new key before it returns it. The server takes a new copy for each connection and wipes it after the handshake. The key is never logged. Showing the key, and regenerating it with `disconnectClients()`, belong to the web page (CP8).
+- **The ciphers.** X25519 comes from the first of three implementations that passes the vectors of RFC 7748 on the running device: the platform (`XDH`, Android 13 and later), BouncyCastle's raw routine, and the TweetNaCl routine written out in Java (the same as Stream Viewer's). ChaCha20-Poly1305 uses the first cipher name that does a round trip on the device: `ChaCha20-Poly1305`, then `ChaCha20/Poly1305/NoPadding`. A new cipher object is made for each frame, because the platform refuses to reuse a key and nonce on one object. The platform check is why the choice is made at run time: the emulator is not available while this is written.
+- **Tests.** `X25519Test` runs the RFC vectors (including the 1000-iteration loop) against all three implementations. `NoiseHandshakeTest` uses the known-answer vector of Stream Viewer's test, made with the Python `cryptography` package, and covers a wrong key, a wrong prologue, altered bytes, a point of low order, replay and the frame formats. `EsphomeNoiseTest` talks to the server over sockets with a test client. `EsphomeInteropNoiseTest` (4 tests) runs the real aioesphomeapi client: encrypted with the right key, with a wrong key, without a key, and against a server that allows both.
+
+### Not verified
+
+- That the real aioesphomeapi 46.34.0 raises `InvalidEncryptionKeyAPIError` for a wrong key and `RequiresEncryptionAPIError` for our 'Bad indicator byte' answer. Both exist in the library and are documented for these cases, but the `esphome-interop` job is the first run.
+- That `org.bouncycastle.math.ec.rfc7748.X25519.scalarMult` exists with that signature in the bundled BouncyCastle. If it does not, the build fails at that line.
+- The platform X25519 and the ChaCha20-Poly1305 cipher name on a real Android device. The JVM unit tests use the JDK's providers. CP9 runs the emulator.
+- Home Assistant itself: adding the device with the key, the 'invalid key' message, and a reconnect after the key is regenerated (CP9).
+
 ## CI
 
 - `smoke-test.yml` and `reconcile-test.yml` now run their pull request trigger only for pull requests into `main` (pushes to `main` and manual runs are unchanged). Pull requests into `feature/esphome-integration` run `ci.yml` (build, unit tests, lint) and skip the emulator tests, which take 30 minutes or more each. The emulator tests run on the final pull request (#82) into `main`.
 - Whether branch protection on `main` or on the integration branch requires the two emulator checks cannot be read without admin rights. If it does, the CP0 pull request shows the check as missing and the protection needs the check removed for this branch.
-- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2. It expects 3 tests since CP4: the device info, the entities with the Run setup now button, and the controls with every command.
+- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2. It expects 3 tests in `EsphomeInteropTest` since CP4: the device info, the entities with the Run setup now button, and the controls with every command. Since CP6 it also runs `EsphomeInteropNoiseTest` and expects 4 tests there. The check step reads both result files and fails if a count is wrong or a test was skipped.
 
 ## Not supported
 
