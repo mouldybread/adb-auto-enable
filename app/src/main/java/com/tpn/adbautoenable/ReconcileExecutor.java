@@ -32,6 +32,8 @@ final class ReconcileExecutor implements ReconcileTriggers.Listener {
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
     private static final String KEY_LAST_PORT = "last_port";
     private static final String KEY_LAST_STATUS = "last_status";
+    private static final String KEY_LAST_RECONCILE = "reconcile_last_outcome";
+    private static final String KEY_LAST_RECONCILE_AT = "reconcile_last_at";
     private static final String ADB_WIFI_ENABLED = "adb_wifi_enabled";
     private static final String ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time";
 
@@ -102,6 +104,7 @@ final class ReconcileExecutor implements ReconcileTriggers.Listener {
             ReconcileRun.Outcome outcome = ReconcileRun.run(new DeviceEnv(), generation, token,
                     ReconcileBackoff.DEFAULT_MILLIS, millis -> Thread.sleep(millis));
             Log.i(TAG, "Reconcile finished: " + outcome);
+            recordOutcome(outcome);
             applyOutcome(outcome);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -109,6 +112,16 @@ final class ReconcileExecutor implements ReconcileTriggers.Listener {
             Log.e(TAG, "Reconcile failed", e);
         } finally {
             PortConfigGuard.SHARED.finish();
+        }
+    }
+
+    private void recordOutcome(ReconcileRun.Outcome outcome) {
+        String wire = ReconcileResult.wire(outcome);
+        if (wire != null) {
+            prefs.edit()
+                    .putString(KEY_LAST_RECONCILE, wire)
+                    .putLong(KEY_LAST_RECONCILE_AT, System.currentTimeMillis())
+                    .apply();
         }
     }
 

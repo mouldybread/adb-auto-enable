@@ -20,6 +20,12 @@ final class ReconcileResult {
         }
     }
 
+    /** The outcome as the status API reports it, or null for a run that a newer trigger replaced. */
+    static String wire(ReconcileRun.Outcome outcome) {
+        return outcome == ReconcileRun.Outcome.CANCELLED
+                ? null : outcome.name().toLowerCase(java.util.Locale.US);
+    }
+
     /** The status text to publish, or null when the run changes nothing. */
     static String status(ReconcileRun.Outcome outcome, int port) {
         switch (outcome) {

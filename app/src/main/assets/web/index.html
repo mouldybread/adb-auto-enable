@@ -122,6 +122,18 @@
         <button id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">▶️ Turn On Port Switching</button>
     </div>
     
+    <div class="card" id="find-port-card" style="display:none">
+        <h2>&#128269; Automatic Recovery</h2>
+        <div class="instruction">
+            With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first.
+        </div>
+        <div class="status-row">
+            <div class="status-label">Last recovery:</div>
+            <div class="status-value" id="last-recovery">Loading...</div>
+        </div>
+        <button id="find-port-button" onclick="findPort()">Find Port Now</button>
+    </div>
+
     <div class="card" id="switch-card">
         <h2>🔄 Switch Target Port</h2>
         <div class="instruction">

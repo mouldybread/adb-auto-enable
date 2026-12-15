@@ -45,7 +45,7 @@ These checks run before the access code is looked at.
 
 | Check | Result |
 |---|---|
-| The `Host` header must be the device's current IP address, `127.0.0.1`, `localhost` or `[::1]`, with port `9093`. Other hostnames are refused, including DNS names that point at the device | `403` |
+| The `Host` header must be the device's current IP address, any other numeric address the device has (including a VPN address such as Tailscale), `127.0.0.1`, `localhost` or `[::1]`, with port `9093`. Other hostnames are refused, including DNS names that point at the device | `403` |
 | A `POST` whose `Origin` header (or `Referer`, when there is no `Origin`) is not this server is refused. Requests with neither header, such as `curl`, are not affected | `403` |
 | Request bodies of 1024 bytes or more are refused | `413` |
 | `OPTIONS` requests, and any method other than `GET` or `HEAD` outside `/api/` | `405` |
@@ -85,6 +85,7 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 | `POST /api/reset` | Forget the pairing |
 | `POST /api/port` | Store the target port |
 | `POST /api/switchport` | Turn port switching on or off |
+| `POST /api/findport` | Look for the wireless debugging port again (port switching off) |
 | `POST /api/switch` | Switch ADB to the target port now |
 | `POST /api/test` | Run the boot configuration sequence |
 | `GET /api/logs` | App log |
@@ -123,6 +124,9 @@ Returns the current state.
 | `lastKnownPort` | number | The last port ADB was known to be on, or `-1` if none: the Wireless Debugging port once it is found, the target port once the switch to it is verified. It is not checked for reachability |
 | `secureSettingsGranted` | boolean | Whether the app holds the Secure Settings permission (`WRITE_SECURE_SETTINGS`). Read on every request |
 | `wirelessDebuggingOn` | boolean | Whether Wireless Debugging is on. A value that cannot be read counts as off |
+| `reconcileActive` | boolean | Whether the app recovers by itself after network changes. True when port switching is off |
+| `lastReconcile` | string or null | How the last automatic recovery run ended: `healthy`, `recovered`, `refused` or `exhausted`. `null` if none has run. `refused` means Android turned wireless debugging off again, usually because the current network needs approval on the device |
+| `lastReconcileAt` | number | When that run ended, in milliseconds since the Unix epoch, or `0` |
 
 `portState` is one of:
 
@@ -138,7 +142,7 @@ A `discovering` state that has not been refreshed for 2 minutes, or that was lef
 
 `currentPort` says what is reachable now. `portState` says how the last run ended. They can disagree: after a manual switch that could not find a port again, `portState` is `failed` while `currentPort` may still be the target port. Trust `currentPort` for "can I connect", and `portState` for "what happened".
 
-`lastStatus` only describes the last boot configuration run. A manual switch with `/api/switch` updates `portState` and `lastKnownPort` but not `lastStatus`, so afterwards they can describe different runs. For example, `lastStatus` can still report a boot with port switching off while `portState` is `switched`.
+`lastStatus` describes the last boot configuration run or, with port switching off, the last automatic recovery run (see `lastReconcile`). A manual switch with `/api/switch` updates `portState` and `lastKnownPort` but not `lastStatus`, so afterwards they can describe different runs. For example, `lastStatus` can still report a boot with port switching off while `portState` is `switched`.
 
 With port switching off, the boot configuration still looks up the Wireless Debugging port, for display only. It never switches the port and never changes whether the boot counts as successful. `portState` ends as `discovered` with that port in `lastKnownPort`, or as `failed` if none was found.
 
@@ -190,6 +194,14 @@ Turns port switching on or off. Form field `enabled`, which must be exactly `tru
 curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip:9093/api/switchport
 ```
 
+### `POST /api/findport`
+
+Looks for the wireless debugging port again by starting the same recovery that runs after network changes. It returns at once. Check `lastReconcile`, `portState` and `lastKnownPort` in `/api/status` a few seconds later. When port switching is on it does nothing and returns `"success":false`. A request less than 5 seconds after the previous one gets `429`. No form fields.
+
+```bash
+curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/findport
+```
+
 ### `POST /api/switch`
 
 Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result: `portState` becomes `switched` once the target port accepts connections, or `failed`. When port switching is turned off it does nothing and returns `"success":false`. It also returns `"success":false` without starting when the boot configuration or another switch is still running.
@@ -235,6 +247,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:
 - Requests with another `Host`, a cross-origin `Origin`, or a body of 1024 bytes or more are refused.
 - `/api/status` has two new fields, `portState` and `lastKnownPort`. `currentPort` is unchanged.
 - `/api/status` has two more fields, `secureSettingsGranted` and `wirelessDebuggingOn`, and there is a new endpoint, `POST /api/permission`.
+- `/api/status` has three more fields, `reconcileActive`, `lastReconcile` and `lastReconcileAt`, and there is a new endpoint, `POST /api/findport`. The `Host` check also accepts the device's other numeric addresses, including VPN addresses.
 
 ## Limitations
 

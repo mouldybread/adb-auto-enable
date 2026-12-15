@@ -118,10 +118,20 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip
 
 ### What changes when it is off
 
-- After boot the app enables Wireless Debugging and checks that Android kept it enabled. It then looks up the Wireless Debugging port, for display only, and stops. The status line reads `Success - wireless debugging enabled (port switch off)`. The lookup never changes the port and never changes whether the boot counts as successful.
+- After boot the app enables Wireless Debugging and checks that Android kept it enabled. It then looks up the Wireless Debugging port, for display only. The boot run then ends and the recovery described below takes over. The status line reads `Success - wireless debugging enabled (port switch off)`. The lookup never changes the port and never changes whether the boot counts as successful.
 - **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
 - Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
 - On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
+
+### Recovery after network changes
+
+With port switching off, the app keeps working after the boot run. It watches for Wi-Fi, Ethernet and VPN changes, for wireless debugging being turned off, and for the service starting. Every 4 minutes it also does a slow check. Each time it checks that wireless debugging is on and that its port still answers. If not, it turns wireless debugging back on and looks for the new port, because Android picks a new one every time.
+
+- **Port switching on is unchanged.** None of this is registered and nothing new runs.
+- **A new network may need approval.** Android can ask on the device whether to allow wireless debugging on this network. Until you allow it, Android turns the setting off again. The app writes the setting once per run, reports `Failed - Android turned wireless debugging off again. A new network may need approval on the device`, and tries again only after the next network event or service start. It never loops.
+- **Find Port Now** in the web interface, or `POST /api/findport`, starts the same check by hand. It is only available with port switching off.
+- **VPN support is best effort and untested.** A VPN address counts as a network change and is accepted as a `Host` name for the web interface. It is the last choice when looking for the ADB port, so it never replaces a Wi-Fi or Ethernet address.
+- The result is shown as **Last recovery** in the web interface, and as `lastReconcile` and `lastReconcileAt` in `GET /api/status`.
 
 ### The Last known port box
 
@@ -152,7 +162,7 @@ Wrong codes are rate limited. Five wrong codes from one address lock that addres
 
 Good to know:
 
-- Use the device's IP address in the URL. Requests that use another hostname, or that come through a reverse proxy, are refused.
+- Use the device's IP address in the URL. Requests that use another hostname, or that come through a reverse proxy, are refused. Any other numeric address the device has is accepted too, including a VPN address such as Tailscale.
 - The server uses plain HTTP, so someone who can watch your network can read the code. Use it on a network you trust.
 - To keep the web server off, turn off **Enable Web Interface on Boot** on the app's main screen.
 
