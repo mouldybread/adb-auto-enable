@@ -9,12 +9,17 @@ import android.util.Log;
 import com.tpn.adbautoenable.PrefsAdbStateSource;
 
 import java.security.SecureRandom;
+import java.util.Arrays;
 
 /**
  * Connects the service to the ESPHome classes. The service calls sync() when it starts and stop()
  * when it ends. With the feature off, sync() reads one boolean and nothing else happens: no
- * thread, no socket. With it on, the supervisor starts on its own thread, and the identity is
- * made there too, so no disk write happens on the caller's thread. Nothing here throws.
+ * thread, no socket. With it on, the supervisor starts on its own thread, and the identity and
+ * the encryption key are made there too, so no disk write happens on the caller's thread.
+ * Nothing here throws.
+ *
+ * The server takes encrypted connections with the stored key. Plaintext connections are served
+ * only by a debuggable build.
  */
 public final class EsphomeHost {
     private static final String TAG = "ADBAutoEnable";
@@ -66,11 +71,15 @@ public final class EsphomeHost {
     private EsphomeServer createServer() {
         EsphomeIdentity identity =
                 EsphomeIdentity.loadOrCreate(new PrefsIdentityStore(prefs), new SecureRandom());
+        EsphomeKeyStore keys = new EsphomeKeyStore(new PrefsIdentityStore(prefs));
+        // Make the key now, on this thread, so that it exists before the first client comes.
+        Arrays.fill(keys.key(), (byte) 0);
         DeviceDetails details = new DeviceDetails(Build.MODEL, Build.MANUFACTURER, FRIENDLY_NAME);
         boolean debuggable = (context.getApplicationInfo().flags
                 & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         return new EsphomeServer(identity, details, debuggable, new AndroidLog(),
-                new PrefsAdbStateSource(context, prefs));
+                new PrefsAdbStateSource(context, prefs))
+                .withNoiseKey(keys::key);
     }
 
     private static final class AndroidLog implements EsphomeLog {
