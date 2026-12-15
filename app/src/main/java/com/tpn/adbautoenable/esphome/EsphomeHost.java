@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.util.Log;
 
+import com.tpn.adbautoenable.PrefsAdbStateSource;
+
 import java.security.SecureRandom;
 
 /**
@@ -67,7 +69,8 @@ public final class EsphomeHost {
         DeviceDetails details = new DeviceDetails(Build.MODEL, Build.MANUFACTURER, FRIENDLY_NAME);
         boolean debuggable = (context.getApplicationInfo().flags
                 & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        return new EsphomeServer(identity, details, debuggable, new AndroidLog());
+        return new EsphomeServer(identity, details, debuggable, new AndroidLog(),
+                new PrefsAdbStateSource(context, prefs));
     }
 
     private static final class AndroidLog implements EsphomeLog {
