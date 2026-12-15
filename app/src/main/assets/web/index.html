@@ -36,17 +36,20 @@
     </svg>
 
     <div id="top-status-bar" class="status-bar success">
-        <div class="spinner" id="status-spinner"></div>
+        <div class="spinner hidden" id="status-spinner"></div>
         <span id="status-text">System Ready</span>
     </div>
 
     <div class="page-header">
         <h1><img src="/logo.svg" alt="" width="36" height="36" align="middle"> ADB Auto-Enable Configuration</h1>
-        <button type="button" id="theme-toggle" class="theme-toggle">Theme</button>
+        <div class="header-actions">
+            <button type="button" id="theme-toggle" class="theme-toggle">Theme</button>
+            <button type="button" class="header-btn" data-action="logout"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>Log out</button>
+        </div>
     </div>
     
     <div class="card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>System Status</h2>
+        <h2 class="with-action"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>System Status<button type="button" class="icon-btn" data-action="refreshStatus" aria-label="Refresh status" title="Refresh status"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></h2>
         <div id="status-display" class="status-list">
             <div class="status-row">
                 <div class="status-label">Pairing Status:</div>
@@ -54,7 +57,7 @@
                 <button type="button" id="reset-pairing-button" class="danger small hidden" data-action="resetPairing"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>Reset Pairing</button>
             </div>
             <div class="status-row">
-                <div class="status-label">ADB Target Port:</div>
+                <div class="status-label">Target Port Status:</div>
                 <div class="status-value" id="port-status">Loading...</div>
             </div>
             <div class="status-row">
@@ -66,12 +69,10 @@
                 <div class="status-value" id="last-status">Loading...</div>
             </div>
             <div class="status-row">
-                <div class="status-label">Last known port:</div>
+                <div class="status-label">Wireless Debugging Port:</div>
                 <div class="status-value" id="current-port">Loading...</div>
             </div>
         </div>
-        <button data-action="refreshStatus"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh Status</button>
-        <button data-action="logout" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>Log out</button>
     </div>
     
     <div class="card" id="pairing-card">

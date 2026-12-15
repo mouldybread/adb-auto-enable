@@ -3,7 +3,7 @@ document.getElementById('login-form').addEventListener('submit', function (event
 
     const code = document.getElementById('code').value;
     const errorDiv = document.getElementById('login-error');
-    errorDiv.style.display = 'none';
+    errorDiv.classList.add('hidden');
 
     fetch('/api/login', {
         method: 'POST',
@@ -21,10 +21,10 @@ document.getElementById('login-form').addEventListener('submit', function (event
             return;
         }
         errorDiv.textContent = result.data.error || 'Login failed';
-        errorDiv.style.display = 'block';
+        errorDiv.classList.remove('hidden');
     })
     .catch(function (e) {
         errorDiv.textContent = 'Error: ' + e.message;
-        errorDiv.style.display = 'block';
+        errorDiv.classList.remove('hidden');
     });
 });

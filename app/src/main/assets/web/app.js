@@ -66,7 +66,7 @@
             const spinner = document.getElementById('status-spinner');
             const textEl = document.getElementById('status-text');
             bar.className = 'status-bar';
-            spinner.style.display = 'block';
+            spinner.classList.remove('hidden');
             textEl.textContent = text;
         }
         
@@ -75,7 +75,7 @@
             const spinner = document.getElementById('status-spinner');
             const textEl = document.getElementById('status-text');
             bar.className = 'status-bar ' + (isSuccess ? 'success' : 'error');
-            spinner.style.display = 'none';
+            spinner.classList.add('hidden');
             textEl.textContent = text;
         }
         
@@ -106,9 +106,9 @@
             updatePairButton();
         }
         
-        // What the "Last known port" box says. A port that answers always wins; otherwise the
-        // boot state explains why there is none. A failed run shows "Not found" even when a port
-        // is stored, because that port is old (Fixes #62). A known port that stopped answering
+        // What the "Wireless Debugging Port" row says. A port that answers always wins; otherwise
+        // the boot state explains why there is none. A failed run shows "Not found" even when a
+        // port is stored, because that port is old (Fixes #62). A known port that stopped answering
         // after a run that worked keeps its number.
         function lastKnownPortText(data) {
             if (data.currentPort > 0) {
@@ -209,7 +209,7 @@
                     
                     // Pairing needs one card. Once paired it goes away, and the status card shows the
                     // paired state with a small Reset Pairing button in the same row.
-                    document.getElementById('pairing-card').style.display = data.isPaired ? 'none' : 'block';
+                    document.getElementById('pairing-card').classList.toggle('hidden', data.isPaired);
                     document.getElementById('reset-pairing-button').classList.toggle('hidden', !data.isPaired);
                     
                     // The permission box is always shown. A granted permission shows as granted
@@ -233,8 +233,8 @@
                     
                     // "Switch Now" sits in the port card and only shows when the target port is not
                     // available and port switching is on.
-                    document.getElementById('switch-now-button').style.display =
-                        (data.adb5555Available || !switchPortEnabled) ? 'none' : 'inline-block';
+                    document.getElementById('switch-now-button').classList.toggle('hidden',
+                        data.adb5555Available || !switchPortEnabled);
                     
                     setToggle(document.getElementById('switch-port-button'),
                         switchPortEnabled ? 'false' : 'true',
@@ -249,10 +249,8 @@
                     
                     const saveSwitchBtn = document.getElementById('save-switch-button');
                     saveSwitchBtn.disabled = !switchPortEnabled;
-                    saveSwitchBtn.style.opacity = switchPortEnabled ? '' : '0.5';
-                    saveSwitchBtn.style.cursor = switchPortEnabled ? '' : 'not-allowed';
                     saveSwitchBtn.title = switchPortEnabled ? '' : 'Port switching is off. Turn it on to switch the port.';
-                    document.getElementById('find-port-card').style.display = switchPortEnabled ? 'none' : 'block';
+                    document.getElementById('find-port-card').classList.toggle('hidden', switchPortEnabled);
                     document.getElementById('last-recovery').textContent = lastRecoveryText(data);
                 });
         }
