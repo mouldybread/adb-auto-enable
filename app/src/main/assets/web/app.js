@@ -11,6 +11,15 @@
             return '<span class="status ' + (ok ? 'good' : 'bad') + '">' + icon(ok ? 'check' : 'x') + text + '</span>';
         }
         
+        // A button that flips a setting. It always names what pressing it does, so the button is
+        // also the state: "Disable" means it is on now, "Enable" means it is off now.
+        function setToggle(button, arg, iconName, text, kind) {
+            button.disabled = false;
+            button.dataset.arg = arg;
+            button.className = kind;
+            button.innerHTML = icon(iconName) + text;
+        }
+        
         // The ? buttons next to a card title open a short help note under the title. One note is
         // open at a time. A click elsewhere or the Escape key closes it.
         function setHelp(id, open) {
@@ -142,6 +151,7 @@
                 .then(r => r.json())
                 .then(data => {
                     const switchPortEnabled = data.switchPortEnabled !== false;
+                    const webServerEnabled = data.webServerEnabled !== false;
                     
                     document.getElementById('pairing-status').innerHTML =
                         badge(data.isPaired, data.isPaired ? 'Paired' : 'Not paired');
@@ -183,8 +193,16 @@
                     document.getElementById('switch-now-button').style.display =
                         (data.adb5555Available || !switchPortEnabled) ? 'none' : 'inline-block';
                     
-                    document.getElementById('switch-port-off-btn').style.display = switchPortEnabled ? 'inline-block' : 'none';
-                    document.getElementById('switch-port-on-btn').style.display = switchPortEnabled ? 'none' : 'inline-block';
+                    setToggle(document.getElementById('switch-port-button'),
+                        switchPortEnabled ? 'false' : 'true',
+                        switchPortEnabled ? 'power' : 'play',
+                        switchPortEnabled ? 'Turn Off' : 'Turn On',
+                        switchPortEnabled ? 'warning' : 'secondary');
+                    setToggle(document.getElementById('web-server-button'),
+                        webServerEnabled ? 'false' : 'true',
+                        webServerEnabled ? 'power' : 'play',
+                        webServerEnabled ? 'Disable' : 'Enable',
+                        webServerEnabled ? 'danger' : 'secondary');
                     
                     const saveSwitchBtn = document.getElementById('save-switch-button');
                     saveSwitchBtn.disabled = !switchPortEnabled;
@@ -295,6 +313,7 @@
             .then(data => {
                 if (data.success) {
                     showResult(data.message, true);
+                    refreshStatus();
                 } else {
                     showResult(data.error || 'Failed to update setting', false);
                 }
@@ -446,17 +465,18 @@
                 });
         }
         
+        // Runs the same boot configuration sequence on request (POST /api/test).
         function runTest() {
-            showActivity('Running boot configuration test...');
+            showActivity('Running the setup sequence...');
             
             fetch('/api/test', {method: 'POST'})
                 .then(r => r.json())
                 .then(data => {
-                    showResult(data.message || 'Test sequence started successfully!', true);
+                    showResult(data.message || 'Setup sequence started successfully!', true);
                     setTimeout(refreshLogs, 3000);
                 })
                 .catch(e => {
-                    showResult('Test failed: ' + e.message, false);
+                    showResult('Setup sequence failed: ' + e.message, false);
                 });
         }
         
