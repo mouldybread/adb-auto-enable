@@ -52,6 +52,50 @@
             return status;
         }
         
+        // What the "Last recovery" line says. Only shown with port switching off, where the app
+        // recovers by itself after network changes.
+        function lastRecoveryText(data) {
+            const labels = {
+                healthy: 'Checked, nothing to fix',
+                recovered: 'Wireless debugging restored',
+                refused: 'Android turned wireless debugging off again. Approve this network on the device',
+                exhausted: 'Wireless debugging port not found'
+            };
+            if (!data.lastReconcile) {
+                return 'None yet';
+            }
+            const text = labels[data.lastReconcile] || data.lastReconcile;
+            return data.lastReconcileAt > 0
+                ? text + ' (' + new Date(data.lastReconcileAt).toLocaleString() + ')'
+                : text;
+        }
+        
+        function findPort() {
+            const button = document.getElementById('find-port-button');
+            button.disabled = true;
+            showActivity('Looking for the wireless debugging port...');
+            
+            fetch('/api/findport', {method: 'POST'})
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showResult(data.message, true);
+                    } else {
+                        showResult(data.message || data.error || 'Find port failed', false);
+                    }
+                    setTimeout(() => {
+                        refreshStatus();
+                        refreshLogs();
+                    }, 5000);
+                })
+                .catch(e => {
+                    showResult('Error: ' + e.message, false);
+                })
+                .finally(() => {
+                    button.disabled = false;
+                });
+        }
+
         function refreshStatus() {
             fetch('/api/status')
                 .then(r => r.json())
@@ -113,6 +157,8 @@
                     saveSwitchBtn.style.opacity = switchPortEnabled ? '' : '0.5';
                     saveSwitchBtn.style.cursor = switchPortEnabled ? '' : 'not-allowed';
                     document.getElementById('port-switch-off-note').style.display = switchPortEnabled ? 'none' : 'block';
+                    document.getElementById('find-port-card').style.display = switchPortEnabled ? 'none' : 'block';
+                    document.getElementById('last-recovery').textContent = lastRecoveryText(data);
                 });
         }
         
@@ -187,7 +233,7 @@
                 if (data.success) {
                     const detail = data.switchPortEnabled ?
                         'The port switch will run on the next boot.' :
-                        'Only Wireless Debugging will be enabled on the next boot.';
+                        'Wireless Debugging will be enabled on the next boot and recovered after network changes.';
                     showResult(data.message + '. ' + detail, true);
                     refreshStatus();
                 } else {
