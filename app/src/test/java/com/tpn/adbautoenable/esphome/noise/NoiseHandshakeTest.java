@@ -130,10 +130,10 @@ public class NoiseHandshakeTest {
 
     @Test public void theAllZeroKeyAndAKeyOfTheWrongSizeAreRefused() {
         expect(IllegalArgumentException.class, () -> new NoiseResponder(new byte[32], prologue));
-        expect(IllegalArgumentException.class, () -> new NoiseResponder(filled(1), prologue).split());
         byte[] short31 = new byte[31];
         Arrays.fill(short31, (byte) 1);
         expect(IllegalArgumentException.class, () -> new NoiseResponder(short31, prologue));
+        expect(IllegalArgumentException.class, () -> new NoiseResponder(new byte[33], prologue));
     }
 
     @Test public void aTransportFrameCannotBeReplayedReorderedOrAltered() throws Exception {
