@@ -24,7 +24,11 @@ import java.util.List;
  * clients at most, and does no work for a client that has not said hello. It never touches the
  * main thread: one accept thread and one thread for each client. Plaintext is allowed only when
  * the caller says so (debug builds and the tests); otherwise every connection is closed at once,
- * because encryption comes in a later checkpoint. No Android classes.
+ * because encryption comes in a later checkpoint. The limits and the way a connection ends follow
+ * the Stream Viewer server (EsphomeServer.kt in android-stream-viewer). No Android classes.
+ *
+ * The timeouts are per read, so a client that sends one byte at a time can hold a slot; with 4
+ * slots and a local network that is accepted, as in Stream Viewer.
  */
 public final class EsphomeServer {
     public static final String ESPHOME_VERSION = "2026.11.3";
@@ -32,8 +36,12 @@ public final class EsphomeServer {
     public static final long API_MINOR = 19;
     public static final String SERVER_INFO = "adb-auto-enable";
     public static final int MAX_CLIENTS = 4;
-    public static final int HANDSHAKE_TIMEOUT_MS = 10000;
-    public static final int IDLE_TIMEOUT_MS = 90000;
+    /** Time allowed for each read until the hello has arrived (Stream Viewer: 30 s). */
+    public static final int HANDSHAKE_TIMEOUT_MS = 30000;
+    /** Time a client may be silent after the hello (Stream Viewer: 120 s; Home Assistant pings every 20 s). */
+    public static final int IDLE_TIMEOUT_MS = 120000;
+    private static final int DRAIN_TIMEOUT_MS = 200;
+    private static final int DRAIN_LIMIT_BYTES = 64 * 1024;
 
     private final EsphomeIdentity identity;
     private final DeviceDetails details;
@@ -257,10 +265,42 @@ public final class EsphomeServer {
             } catch (RuntimeException e) {
                 log.warn("A client handler failed (" + e.getClass().getSimpleName() + ")");
             } finally {
-                closeQuietly(socket);
                 synchronized (lock) {
                     clients.remove(this);
                 }
+                drainAndClose();
+            }
+        }
+
+        /**
+         * Shuts down this side so that what was written is delivered, reads what the client still
+         * sends for up to 200 ms (and at most 64 KiB), then closes. Closing a socket that has
+         * unread data sends a reset, which can discard what was written. When the server is
+         * stopping, the socket is already closed and this ends at once.
+         */
+        private void drainAndClose() {
+            try {
+                socket.shutdownOutput();
+                long deadline = System.nanoTime() + DRAIN_TIMEOUT_MS * 1000000L;
+                InputStream in = socket.getInputStream();
+                byte[] buffer = new byte[1024];
+                int total = 0;
+                while (total < DRAIN_LIMIT_BYTES) {
+                    long remainingMs = (deadline - System.nanoTime()) / 1000000L;
+                    if (remainingMs <= 0) {
+                        break;
+                    }
+                    socket.setSoTimeout((int) remainingMs);
+                    int count = in.read(buffer);
+                    if (count < 0) {
+                        break;
+                    }
+                    total += count;
+                }
+            } catch (IOException e) {
+                // closed by the client, by stop(), or silent: all end the same way
+            } finally {
+                closeQuietly(socket);
             }
         }
 
