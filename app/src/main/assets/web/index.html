@@ -43,7 +43,7 @@
     
     <div class="card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>System Status</h2>
-        <div id="status-display">
+        <div id="status-display" class="status-list">
             <div class="status-row">
                 <div class="status-label">Pairing Status:</div>
                 <div class="status-value" id="pairing-status">Loading...</div>
@@ -71,29 +71,27 @@
     
     <div class="card" id="pairing-card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Initial Pairing (One-Time Setup)</h2>
-        <div class="instruction">
-            <strong>Step 1:</strong> On your Android device, go to:<br>
-            <strong>Settings → Developer Options → Wireless Debugging</strong><br>
-            Tap <strong>"Pair device with pairing code"</strong><br><br>
-            <strong>Step 2:</strong> Copy the pairing code and port shown and enter them below:<br>
-        </div>
-        <div>
+        <ol class="steps">
+            <li>On your Android device, go to <strong>Settings → Developer Options → Wireless Debugging</strong>, then tap <strong>"Pair device with pairing code"</strong>.</li>
+            <li>Copy the pairing code and port shown on the device and enter them below.</li>
+        </ol>
+        <div class="form-row">
             <input type="text" id="pair-code" placeholder="Pairing Code" />
             <input type="number" id="pair-port" placeholder="Pairing Port" />
             <button data-action="pairDevice"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Pair Device</button>
         </div>
-        <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>
+        <p class="hint">After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</p>
     </div>
     
     <div class="card hidden" id="paired-card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Device Paired</h2>
-        <div class="instruction">Your device is successfully paired and ready to use!</div>
+        <p class="hint">Your device is paired and ready to use.</p>
         <button data-action="resetPairing" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>Reset Pairing</button>
     </div>
     
     <div class="card hidden" id="secure-settings-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Secure Settings Permission</h2>
-        <div class="instruction">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Secure Settings Permission<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-secure" aria-expanded="false" aria-controls="help-secure" aria-label="Help: Secure Settings Permission">?</button></h2>
+        <div id="help-secure" class="help-pop hidden" role="note">
             The app does not have the Secure Settings permission, so it cannot turn wireless debugging on by itself.
             Boot setup still works while wireless debugging is already on, and stops with a clear message when it is off.
             Some devices block this permission until a developer security option is allowed in the device settings.
@@ -110,66 +108,56 @@
     </div>
     
     <div class="card" id="port-config-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Target Port Configuration</h2>
-        <div class="instruction">
-            Configure the target TCP port and switch immediately:
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Target Port Configuration<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-port" aria-expanded="false" aria-controls="help-port" aria-label="Help: Target Port Configuration">?</button></h2>
+        <div id="help-port" class="help-pop hidden" role="note">
+            Set the target TCP port. Save Port stores it. Save &amp; Switch stores it and switches ADB to that port now.
+            While port switching is off, Save &amp; Switch is disabled and saving only stores the port for when switching is turned back on.
+            Switch Now appears when the target port is not available: after pairing and enabling wireless debugging it switches ADB to your target port.
         </div>
-        <div>
+        <div class="form-row">
             <input type="number" id="target-port-input" placeholder="Target Port" />
             <button data-action="saveTargetPort" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save Port</button>
-            <button id="save-switch-button" data-action="saveAndSwitchPort" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save & Switch</button>
+            <button id="save-switch-button" data-action="saveAndSwitchPort" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save &amp; Switch</button>
+            <button id="switch-now-button" data-action="switchPort" class="hidden"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Now</button>
         </div>
-        <div id="port-switch-off-note" class="info">Port switching is turned off, so Save &amp; Switch is disabled. Saving the port only stores it for when port switching is turned back on.</div>
     </div>
     
-    <div class="card" id="switch-port-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Legacy ADB Port Switching</h2>
-        <div class="instruction">
-            When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone.
+    <div class="card-row">
+        <div class="card" id="switch-port-card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Port Switching<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-switching" aria-expanded="false" aria-controls="help-switching" aria-label="Help: Port Switching">?</button></h2>
+            <div id="help-switching" class="help-pop hidden" role="note">
+                When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone.
+            </div>
+            <button id="switch-port-off-btn" data-action="toggleSwitchPort" data-arg="false" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg>Turn Off</button>
+            <button id="switch-port-on-btn" data-action="toggleSwitchPort" data-arg="true" class="secondary hidden"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Turn On</button>
         </div>
-        <div class="status-row">
-            <div class="status-label">Port switching:</div>
-            <div class="status-value" id="switch-port-status">Loading...</div>
+        <div class="card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Web Interface<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-web" aria-expanded="false" aria-controls="help-web" aria-label="Help: Web Interface">?</button></h2>
+            <div id="help-web" class="help-pop hidden" role="note">
+                Disable the web server to run completely silent on future boots and reduce resource usage.
+            </div>
+            <button data-action="toggleWebServer" data-arg="false" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg>Disable</button>
+            <button data-action="toggleWebServer" data-arg="true" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Enable</button>
         </div>
-        <button id="switch-port-off-btn" data-action="toggleSwitchPort" data-arg="false" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg>Turn Off Port Switching</button>
-        <button id="switch-port-on-btn" data-action="toggleSwitchPort" data-arg="true" class="secondary hidden"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Turn On Port Switching</button>
+        <div class="card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Testing<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-test" aria-expanded="false" aria-controls="help-test" aria-label="Help: Testing">?</button></h2>
+            <div id="help-test" class="help-pop hidden" role="note">
+                Test the full boot configuration sequence.
+            </div>
+            <button data-action="runTest"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Test Now</button>
+        </div>
     </div>
     
     <div class="card hidden" id="find-port-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Automatic Recovery</h2>
-        <div class="instruction">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Automatic Recovery<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-recovery" aria-expanded="false" aria-controls="help-recovery" aria-label="Help: Automatic Recovery">?</button></h2>
+        <div id="help-recovery" class="help-pop hidden" role="note">
             With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first.
         </div>
         <div class="status-row">
             <div class="status-label">Last recovery:</div>
             <div class="status-value" id="last-recovery">Loading...</div>
+            <button id="find-port-button" data-action="findPort"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Find Port Now</button>
         </div>
-        <button id="find-port-button" data-action="findPort"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Find Port Now</button>
-    </div>
-
-    <div class="card" id="switch-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Target Port</h2>
-        <div class="instruction">
-            After pairing and enabling wireless debugging, switch ADB to your target port:
-        </div>
-        <button data-action="switchPort"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Target Port Now</button>
-    </div>
-    
-    <div class="card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Web Interface Control</h2>
-        <div class="instruction">
-            Disable the web server to run completely silent on future boots and reduce resource usage:
-        </div>
-        <button data-action="toggleWebServer" data-arg="false" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg>Disable Web Server</button>
-        <button data-action="toggleWebServer" data-arg="true" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Enable Web Server</button>
-    </div>
-
-    <div class="card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Testing</h2>
-        <div class="instruction">
-            Test the full boot configuration sequence:
-        </div>
-        <button data-action="runTest"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Test Now</button>
     </div>
     
     <div class="card">

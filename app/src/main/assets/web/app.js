@@ -11,6 +11,37 @@
             return '<span class="status ' + (ok ? 'good' : 'bad') + '">' + icon(ok ? 'check' : 'x') + text + '</span>';
         }
         
+        // The ? buttons next to a card title open a short help note under the title. One note is
+        // open at a time. A click elsewhere or the Escape key closes it.
+        function setHelp(id, open) {
+            const note = document.getElementById(id);
+            const button = document.querySelector('[data-action="toggleHelp"][data-arg="' + id + '"]');
+            if (note) {
+                note.classList.toggle('hidden', !open);
+            }
+            if (button) {
+                button.setAttribute('aria-expanded', String(open));
+            }
+        }
+        
+        function closeHelp(exceptId) {
+            document.querySelectorAll('.help-pop').forEach(note => {
+                if (note.id !== exceptId && !note.classList.contains('hidden')) {
+                    setHelp(note.id, false);
+                }
+            });
+        }
+        
+        function toggleHelp(id) {
+            const note = document.getElementById(id);
+            if (!note) {
+                return;
+            }
+            const willOpen = note.classList.contains('hidden');
+            closeHelp(id);
+            setHelp(id, willOpen);
+        }
+        
         function showActivity(text) {
             const bar = document.getElementById('top-status-bar');
             const spinner = document.getElementById('status-spinner');
@@ -147,15 +178,11 @@
                         document.getElementById('secure-settings-card').style.display = 'none';
                     }
                     
-                    if (data.adb5555Available || !switchPortEnabled) {
-                        document.getElementById('switch-card').style.display = 'none';
-                    } else {
-                        document.getElementById('switch-card').style.display = 'block';
-                    }
+                    // "Switch Now" sits in the port card and only shows when the target port is not
+                    // available and port switching is on.
+                    document.getElementById('switch-now-button').style.display =
+                        (data.adb5555Available || !switchPortEnabled) ? 'none' : 'inline-block';
                     
-                    document.getElementById('switch-port-status').innerHTML = switchPortEnabled ?
-                        '<span class="status good">' + icon('check') + 'On</span>' :
-                        '<span class="status">Off</span>';
                     document.getElementById('switch-port-off-btn').style.display = switchPortEnabled ? 'inline-block' : 'none';
                     document.getElementById('switch-port-on-btn').style.display = switchPortEnabled ? 'none' : 'inline-block';
                     
@@ -163,7 +190,7 @@
                     saveSwitchBtn.disabled = !switchPortEnabled;
                     saveSwitchBtn.style.opacity = switchPortEnabled ? '' : '0.5';
                     saveSwitchBtn.style.cursor = switchPortEnabled ? '' : 'not-allowed';
-                    document.getElementById('port-switch-off-note').style.display = switchPortEnabled ? 'none' : 'block';
+                    saveSwitchBtn.title = switchPortEnabled ? '' : 'Port switching is off. Turn it on to switch the port.';
                     document.getElementById('find-port-card').style.display = switchPortEnabled ? 'none' : 'block';
                     document.getElementById('last-recovery').textContent = lastRecoveryText(data);
                 });
@@ -483,14 +510,24 @@
             toggleWebServer: arg => toggleWebServer(arg === 'true'),
             runTest: () => runTest(),
             copyLogs: (arg, button) => copyLogs(button),
-            findPort: () => findPort()
+            findPort: () => findPort(),
+            toggleHelp: arg => toggleHelp(arg)
         };
         
         document.addEventListener('click', function (event) {
+            if (!event.target.closest('.help-pop, .help-btn')) {
+                closeHelp();
+            }
             const button = event.target.closest('[data-action]');
             const action = button && ACTIONS[button.dataset.action];
             if (action) {
                 action(button.dataset.arg, button);
+            }
+        });
+        
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                closeHelp();
             }
         });
         
