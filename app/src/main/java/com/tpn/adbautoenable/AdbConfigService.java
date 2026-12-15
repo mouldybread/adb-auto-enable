@@ -15,6 +15,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
+import com.tpn.adbautoenable.esphome.EsphomeHost;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -40,6 +42,8 @@ public class AdbConfigService extends Service {
     private WebServer webServer;
     private volatile boolean isConfiguring = false;
     private ReconcileExecutor reconcileExecutor;
+    // Home Assistant (ESPHome). Created on the first service start; does nothing while the feature is off.
+    private EsphomeHost esphomeHost;
     // What the last configureAdb() decided about the secure-settings permission; null before the first.
     private volatile SecureSettingsPolicy.Action lastSecureSettingsAction = null;
 
@@ -160,6 +164,14 @@ public class AdbConfigService extends Service {
             }
             reconcileExecutor.sync();
 
+            // Home Assistant (ESPHome): off by default. Off, this reads one boolean and nothing else
+            // runs. On, the server starts on its own thread; it never blocks this thread or the boot
+            // setup below, and it cannot throw.
+            if (esphomeHost == null) {
+                esphomeHost = new EsphomeHost(this, getPrefs());
+            }
+            esphomeHost.sync();
+
             // Only run boot configuration if this is a boot event
             if (isBootConfigMode) {
                 if (isConfiguring) {
@@ -252,6 +264,10 @@ public class AdbConfigService extends Service {
         if (reconcileExecutor != null) {
             reconcileExecutor.stop();
             reconcileExecutor = null;
+        }
+        if (esphomeHost != null) {
+            esphomeHost.stop();
+            esphomeHost = null;
         }
         super.onDestroy();
         Log.i(TAG, "AdbConfigService onDestroy() called");

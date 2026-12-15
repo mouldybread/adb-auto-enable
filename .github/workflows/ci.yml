@@ -63,6 +63,73 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  esphome-interop:
+    name: ESPHome interop (aioesphomeapi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # The runner's own Python 3 and one pinned package: no extra action to pin.
+      - name: Install the pinned ESPHome client
+        run: |
+          python3 --version
+          python3 -m venv "$RUNNER_TEMP/esphome-venv"
+          "$RUNNER_TEMP/esphome-venv/bin/pip" install --no-input "aioesphomeapi==46.34.0"
+          "$RUNNER_TEMP/esphome-venv/bin/python" -c "import aioesphomeapi; print('aioesphomeapi imported')"
+
+      - name: Run the interop tests
+        env:
+          ESPHOME_INTEROP: "1"
+          ESPHOME_INTEROP_PYTHON: ${{ runner.temp }}/esphome-venv/bin/python
+        run: >-
+          ./gradlew --stacktrace :app:testDebugUnitTest
+          --tests 'com.tpn.adbautoenable.esphome.EsphomeInteropTest'
+          -PCI_VERSION_NAME="0.0.0-ci-${GITHUB_SHA::7}"
+
+      # A skipped test counts as a failure here, and so does a wrong number of tests.
+      - name: Check that every interop test ran
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          EXPECTED = 2
+          path = "app/build/test-results/testDebugUnitTest/TEST-com.tpn.adbautoenable.esphome.EsphomeInteropTest.xml"
+          root = ET.parse(path).getroot()
+          tests = int(root.get("tests", "0"))
+          skipped = int(root.get("skipped", "0"))
+          failures = int(root.get("failures", "0"))
+          errors = int(root.get("errors", "0"))
+          print(f"tests={tests} skipped={skipped} failures={failures} errors={errors}")
+          if tests != EXPECTED or skipped or failures or errors:
+              sys.exit(f"expected {EXPECTED} interop tests, all run and passing")
+          PY
+
+      - name: Upload interop results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: esphome-interop-results
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
+
   lint:
     name: Android lint
     runs-on: ubuntu-latest
