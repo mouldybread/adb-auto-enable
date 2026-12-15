@@ -14,6 +14,8 @@ public final class MessageDecoder {
                 return Messages.DisconnectRequest.decode(payload);
             case MessageIds.DEVICE_INFO_RESPONSE:
                 return Messages.DeviceInfoResponse.decode(payload);
+            case MessageIds.BUTTON_COMMAND_REQUEST:
+                return EntityMessages.ButtonCommand.decode(payload);
             case MessageIds.DISCONNECT_RESPONSE:
             case MessageIds.PING_REQUEST:
             case MessageIds.PING_RESPONSE:

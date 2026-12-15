@@ -16,12 +16,15 @@ import org.junit.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the real aioesphomeapi client (src/test/python/esphome_client.py) against the real server.
  * Skipped unless ESPHOME_INTEROP is set; the esphome-interop job in ci.yml sets it and fails the
- * build if any of these tests was skipped or if the number that ran is not the number expected.
+ * build if any of these tests was skipped or if the number that ran is not the number expected
+ * (2). Keep it at 2 tests, or change EXPECTED in ci.yml with it.
  */
 public class EsphomeInteropTest {
     private static final EsphomeIdentity IDENTITY =
@@ -29,12 +32,16 @@ public class EsphomeInteropTest {
     private static final DeviceDetails DETAILS = new DeviceDetails("Test TV", "Acme", "ADB Auto Enable");
 
     private EsphomeServer server;
+    private FakeAdbState state;
 
     @Before public void setUp() throws Exception {
         assumeTrue("set ESPHOME_INTEROP=1 to run the interop tests",
                 System.getenv("ESPHOME_INTEROP") != null);
-        server = new EsphomeServer(IDENTITY, DETAILS, true, EsphomeLog.NONE)
-                .withPorts(EsphomeTestSupport.freeRange(3), 3);
+        state = new FakeAdbState();
+        state.lastRun = new RunRecord(3, 0, 1700000000000L, RunReason.OK, null);
+        server = new EsphomeServer(IDENTITY, DETAILS, true, EsphomeLog.NONE, state)
+                .withPorts(EsphomeTestSupport.freeRange(3), 3)
+                .withTickMs(100);
         server.start();
     }
 
@@ -93,10 +100,37 @@ public class EsphomeInteropTest {
         }
     }
 
-    @Test public void theClientListsNoEntitiesSubscribesAndDisconnectsCleanly() throws Exception {
+    @Test public void theClientListsEveryEntityReadsTheStatesAndPressesTheButton() throws Exception {
         JSONObject result = runClient("entities");
-        assertEquals(0, result.getInt("entities"));
         assertEquals(0, result.getInt("services"));
+
+        JSONArray entities = result.getJSONArray("entities");
+        assertEquals(EntityCatalog.all().size(), entities.length());
+        Map<String, Integer> types = new HashMap<>();
+        for (int i = 0; i < entities.length(); i++) {
+            String type = entities.getJSONObject(i).getString("type");
+            Integer before = types.get(type);
+            types.put(type, before == null ? 1 : before + 1);
+        }
+        assertEquals(Integer.valueOf(5), types.get("BinarySensorInfo"));
+        assertEquals(Integer.valueOf(4), types.get("SensorInfo"));
+        assertEquals(Integer.valueOf(6), types.get("TextSensorInfo"));
+        assertEquals(Integer.valueOf(1), types.get("ButtonInfo"));
+
+        JSONObject states = result.getJSONObject("states");
+        assertEquals(15, states.length());
+        assertTrue(states.getJSONObject("wireless_debugging").getBoolean("state"));
+        assertFalse(states.getJSONObject("boot_problem").getBoolean("state"));
+        assertEquals(5555.0, states.getJSONObject("adb_port").getDouble("state"), 0.0);
+        assertEquals(3.0, states.getJSONObject("boot_runs").getDouble("state"), 0.0);
+        assertEquals("Android 14 (API 34)", states.getJSONObject("android_version").getString("state"));
+        assertEquals("OK", states.getJSONObject("last_boot_result").getString("state"));
+        assertEquals("2023-11-14T22:13:20Z", states.getJSONObject("last_boot_time").getString("state"));
+        assertTrue(states.getJSONObject("last_failure").getBoolean("missing"));
+        assertFalse(states.getJSONObject("last_boot_result").getBoolean("missing"));
+
+        assertTrue(result.getBoolean("button_pressed"));
+        waitUntil(() -> state.runSetupCalls.get() == 1);
         waitUntil(() -> server.clientCount() == 0);
         assertTrue(server.isRunning());
     }

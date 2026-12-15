@@ -3,6 +3,10 @@
 Usage: esphome_client.py HOST PORT MODE, where MODE is info or entities.
 Prints one JSON object. A failure shows up as a traceback and a non-zero exit status.
 
+MODE info: connects and reads the device info.
+MODE entities: also lists the entities, subscribes to the states and waits two seconds for
+them, then presses the button run_setup.
+
 Written for aioesphomeapi 46.34.0, the version the CI job pins:
   APIClient(address, port, password=None, *, client_info=...)
   await connect(on_stop=None, login=False, log_errors=True)
@@ -35,10 +39,43 @@ async def run(host, port, mode):
             result["api_version"] = None
         if mode == "entities":
             entities, services = await client.list_entities_services()
-            result["entities"] = len(entities)
             result["services"] = len(services)
-            client.subscribe_states(lambda state: None)
-            await asyncio.sleep(0.5)
+            result["entities"] = [
+                {
+                    "object_id": entity.object_id,
+                    "name": entity.name,
+                    "type": type(entity).__name__,
+                    "category": int(entity.entity_category),
+                }
+                for entity in entities
+            ]
+            by_key = {entity.key: entity for entity in entities}
+            states = {}
+
+            def on_state(state):
+                entity = by_key.get(state.key)
+                if entity is None:
+                    return
+                value = state.state
+                if isinstance(value, float):
+                    value = float(value)
+                states[entity.object_id] = {
+                    "state": value,
+                    "missing": bool(getattr(state, "missing_state", False)),
+                }
+
+            client.subscribe_states(on_state)
+            await asyncio.sleep(2)
+            result["states"] = states
+
+            result["button_pressed"] = False
+            for entity in entities:
+                if type(entity).__name__ == "ButtonInfo" and entity.object_id == "run_setup":
+                    pressed = client.button_command(entity.key)
+                    if asyncio.iscoroutine(pressed):
+                        await pressed
+                    result["button_pressed"] = True
+            await asyncio.sleep(1)
     finally:
         await client.disconnect()
     return result

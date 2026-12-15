@@ -1,5 +1,6 @@
 package com.tpn.adbautoenable.esphome;
 
+import com.tpn.adbautoenable.esphome.protocol.EntityMessages;
 import com.tpn.adbautoenable.esphome.protocol.Message;
 import com.tpn.adbautoenable.esphome.protocol.MessageDecoder;
 import com.tpn.adbautoenable.esphome.protocol.MessageIds;
@@ -16,19 +17,27 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The ESPHome native API server: plaintext frames, the hello, device info, ping, disconnect, an
- * empty entity list. It binds the first free port from 6053 (see PortFallback), takes a few
- * clients at most, and does no work for a client that has not said hello. It never touches the
- * main thread: one accept thread and one thread for each client. Plaintext is allowed only when
- * the caller says so (debug builds and the tests); otherwise every connection is closed at once,
- * because encryption comes in a later checkpoint. The limits and the way a connection ends follow
- * the Stream Viewer server (EsphomeServer.kt in android-stream-viewer). No Android classes.
+ * The ESPHome native API server: plaintext frames, the hello, device info, ping, disconnect, the
+ * entity list, state pushes and the Run setup now button. It binds the first free port from 6053
+ * (see PortFallback), takes a few clients at most, and does no work for a client that has not
+ * said hello. It never touches the main thread: one accept thread, one thread for each client
+ * and, while the server has a state source, one thread that pushes state once a second to the
+ * clients that subscribed (only what changed since the last push to that client). Plaintext is
+ * allowed only when the caller says so (debug builds and the tests); otherwise every connection
+ * is closed at once, because encryption comes in a later checkpoint. The limits and the way a
+ * connection ends follow the Stream Viewer server (EsphomeServer.kt in android-stream-viewer).
+ * No Android classes.
  *
- * The timeouts are per read, so a client that sends one byte at a time can hold a slot; with 4
- * slots and a local network that is accepted, as in Stream Viewer.
+ * A server built without a state source lists no entities and pushes no state. The timeouts are
+ * per read, so a client that sends one byte at a time can hold a slot; with 4 slots and a local
+ * network that is accepted, as in Stream Viewer.
  */
 public final class EsphomeServer {
     public static final String ESPHOME_VERSION = "2026.11.3";
@@ -40,6 +49,10 @@ public final class EsphomeServer {
     public static final int HANDSHAKE_TIMEOUT_MS = 30000;
     /** Time a client may be silent after the hello (Stream Viewer: 120 s; Home Assistant pings every 20 s). */
     public static final int IDLE_TIMEOUT_MS = 120000;
+    /** How often changed state is pushed to the clients that subscribed. */
+    public static final int STATE_TICK_MS = 1000;
+    /** The least time between two Run setup now presses that go through. */
+    public static final long BUTTON_INTERVAL_MS = 30000L;
     private static final int DRAIN_TIMEOUT_MS = 200;
     private static final int DRAIN_LIMIT_BYTES = 64 * 1024;
 
@@ -47,27 +60,43 @@ public final class EsphomeServer {
     private final DeviceDetails details;
     private final boolean allowPlaintext;
     private final EsphomeLog log;
+    private final AdbStateSource source;
+    private final List<Entity> entities;
+    private final StateReader reader;
 
     private int firstPort = EsphomeSettings.PREFERRED_PORT;
     private int portCount = EsphomeSettings.PORT_COUNT;
     private int maxClients = MAX_CLIENTS;
     private int handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS;
     private int idleTimeoutMs = IDLE_TIMEOUT_MS;
+    private int tickMs = STATE_TICK_MS;
+    private long buttonIntervalMs = BUTTON_INTERVAL_MS;
 
     private final Object lock = new Object();
     private final List<Client> clients = new ArrayList<>();
+    private volatile PressLimiter limiter = new PressLimiter(BUTTON_INTERVAL_MS);
     private ServerSocket serverSocket;
     private Thread acceptThread;
+    private Thread tickThread;
     private int boundPort = EsphomeSettings.PREFERRED_PORT;
     private boolean started;
     private boolean stopped;
 
+    /** A server with no state source: no entities, no state. For the tests of the base protocol. */
     public EsphomeServer(EsphomeIdentity identity, DeviceDetails details, boolean allowPlaintext,
                          EsphomeLog log) {
+        this(identity, details, allowPlaintext, log, null);
+    }
+
+    public EsphomeServer(EsphomeIdentity identity, DeviceDetails details, boolean allowPlaintext,
+                         EsphomeLog log, AdbStateSource source) {
         this.identity = identity;
         this.details = details;
         this.allowPlaintext = allowPlaintext;
         this.log = log == null ? EsphomeLog.NONE : log;
+        this.source = source;
+        this.entities = source == null ? Collections.<Entity>emptyList() : EntityCatalog.all();
+        this.reader = source == null ? null : new StateReader(source);
     }
 
     /** For the tests: another port range. Call before start(). */
@@ -90,6 +119,18 @@ public final class EsphomeServer {
         return this;
     }
 
+    /** For the tests: how often state is pushed. Call before start(). */
+    public EsphomeServer withTickMs(int ms) {
+        this.tickMs = ms;
+        return this;
+    }
+
+    /** For the tests: the least time between two button presses. Call before start(). */
+    public EsphomeServer withButtonInterval(long ms) {
+        this.buttonIntervalMs = ms;
+        return this;
+    }
+
     /** Binds the port and starts accepting. Throws when no port in the range binds. */
     public void start() throws IOException {
         synchronized (lock) {
@@ -108,9 +149,15 @@ public final class EsphomeServer {
             final ServerSocket server = bound.value;
             serverSocket = server;
             boundPort = bound.port;
+            limiter = new PressLimiter(buttonIntervalMs);
             acceptThread = new Thread(() -> acceptLoop(server), "esphome-accept");
             acceptThread.setDaemon(true);
             acceptThread.start();
+            if (reader != null) {
+                tickThread = new Thread(this::tickLoop, "esphome-state");
+                tickThread.setDaemon(true);
+                tickThread.start();
+            }
         }
         if (bound.port != EsphomeSettings.PREFERRED_PORT) {
             log.warn("Port " + EsphomeSettings.PREFERRED_PORT + " is busy, the ESPHome server uses port "
@@ -122,6 +169,7 @@ public final class EsphomeServer {
     public void stop() {
         ServerSocket server;
         Thread thread;
+        Thread ticker;
         List<Client> snapshot;
         synchronized (lock) {
             if (stopped) {
@@ -130,12 +178,21 @@ public final class EsphomeServer {
             stopped = true;
             server = serverSocket;
             thread = acceptThread;
+            ticker = tickThread;
             snapshot = new ArrayList<>(clients);
         }
         closeQuietly(server);
         for (Client client : snapshot) {
             client.close();
         }
+        if (ticker != null) {
+            ticker.interrupt();
+        }
+        join(thread);
+        join(ticker);
+    }
+
+    private static void join(Thread thread) {
         if (thread != null && thread != Thread.currentThread()) {
             try {
                 thread.join(2000);
@@ -238,9 +295,77 @@ public final class EsphomeServer {
         thread.start();
     }
 
+    /** Pushes the changed state to every subscribed client, once for each tick, until stopped. */
+    private void tickLoop() {
+        while (!isStopped()) {
+            try {
+                Thread.sleep(tickMs);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (isStopped()) {
+                return;
+            }
+            try {
+                pushToSubscribers();
+            } catch (RuntimeException e) {
+                log.warn("The state push failed (" + e.getClass().getSimpleName() + ")");
+            }
+        }
+    }
+
+    private void pushToSubscribers() {
+        List<Client> snapshot;
+        synchronized (lock) {
+            snapshot = new ArrayList<>(clients);
+        }
+        List<Client> subscribed = new ArrayList<>();
+        for (Client client : snapshot) {
+            if (client.subscribed) {
+                subscribed.add(client);
+            }
+        }
+        if (subscribed.isEmpty()) {
+            return;
+        }
+        Map<Entity, StateValue> states = reader.read();
+        for (Client client : subscribed) {
+            client.pushStates(states, false);
+        }
+    }
+
+    /**
+     * The Run setup now button. A press is ignored when it carries a device id (this device has
+     * none), names a key that is not the button, or comes too soon after the last one that went
+     * through. The state source starts the work on its own thread and returns at once.
+     */
+    private void handleButton(EntityMessages.ButtonCommand command) {
+        if (source == null || command.deviceId != 0) {
+            return;
+        }
+        Entity entity = EntityCatalog.byKey(command.key);
+        if (entity == null || entity.kind != Entity.Kind.BUTTON
+                || !EntityCatalog.RUN_SETUP.equals(entity.objectId)) {
+            return;
+        }
+        if (!limiter.tryPress()) {
+            log.info("Ignored a button press: too soon after the last one");
+            return;
+        }
+        try {
+            source.runSetupNow();
+            log.info("Run setup now was pressed from Home Assistant");
+        } catch (RuntimeException e) {
+            log.warn("Run setup now could not start (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
     private final class Client implements Runnable {
         private final Socket socket;
         private final Object writeLock = new Object();
+        private final Object stateLock = new Object();
+        private final Map<Integer, byte[]> lastSent = new HashMap<>();
+        private volatile boolean subscribed;
         private OutputStream out;
 
         Client(Socket socket) {
@@ -331,9 +456,21 @@ public final class EsphomeServer {
                         send(deviceInfo());
                         break;
                     case MessageIds.LIST_ENTITIES_REQUEST:
+                        for (Entity entity : entities) {
+                            send(entity.listMessage());
+                        }
                         send(new Messages.Empty(MessageIds.LIST_ENTITIES_DONE_RESPONSE));
                         break;
                     case MessageIds.SUBSCRIBE_STATES_REQUEST:
+                        if (reader != null) {
+                            // The flag is set after the first push, so the state thread cannot
+                            // send the same full set a second time in between.
+                            pushStates(reader.read(), true);
+                            subscribed = true;
+                        }
+                        break;
+                    case MessageIds.BUTTON_COMMAND_REQUEST:
+                        handleButton((EntityMessages.ButtonCommand) message);
                         break;
                     case MessageIds.DEVICE_CAPABILITIES_REQUEST:
                         send(new Messages.Empty(MessageIds.DEVICE_CAPABILITIES_RESPONSE));
@@ -348,6 +485,37 @@ public final class EsphomeServer {
                     default:
                         break;
                 }
+            }
+        }
+
+        /**
+         * Sends the state of every entity whose message differs from the one last sent to this
+         * client, or of every entity when force is set. A write that fails closes the client.
+         */
+        void pushStates(Map<Entity, StateValue> states, boolean force) {
+            try {
+                synchronized (stateLock) {
+                    if (force) {
+                        lastSent.clear();
+                    }
+                    for (Map.Entry<Entity, StateValue> entry : states.entrySet()) {
+                        Entity entity = entry.getKey();
+                        Message message = entity.stateMessage(entry.getValue());
+                        if (message == null) {
+                            continue;
+                        }
+                        byte[] payload = message.encode();
+                        byte[] before = lastSent.get(entity.key);
+                        if (before != null && Arrays.equals(before, payload)) {
+                            continue;
+                        }
+                        send(message);
+                        lastSent.put(entity.key, payload);
+                    }
+                }
+            } catch (IOException e) {
+                log.info("Closed a client while sending state (" + e.getClass().getSimpleName() + ")");
+                close();
             }
         }
 
