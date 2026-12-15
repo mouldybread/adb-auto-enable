@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.tpn.adbautoenable">
 
+    <!-- Lets the app be installed on Android TV, which has no touchscreen, without requiring it -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
     <!-- Required to receive boot events -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -30,7 +34,8 @@
         android:directBootAware="true"
         android:allowBackup="false"
         android:label="ADB Auto-Enable"
-        android:icon="@android:drawable/ic_dialog_info"
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner"
         android:supportsRtl="true"
         tools:ignore="DataExtractionRules">
 
@@ -61,6 +66,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 
