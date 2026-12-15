@@ -98,7 +98,7 @@ button.theme-toggle, button.header-btn { background: var(--toggle-bg); color: va
 button.theme-toggle .icon, button.header-btn .icon { margin-right: 0.4em; }
 button.icon-btn { background: var(--toggle-bg); color: var(--toggle-text); margin: 0 0 0 auto; padding: 6px 8px; line-height: 1; }
 button.icon-btn .icon { margin: 0; color: inherit; }
-button.help-btn { position: relative; width: 16px; height: 16px; padding: 0; margin: 0 0 0 8px; border-radius: 50%; font-size: 10px; font-weight: bold; line-height: 1; vertical-align: middle; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
+button.help-btn { position: relative; display: inline-block; width: 16px; height: 16px; padding: 0; margin: 0 0 0 8px; border-radius: 50%; font-size: 10px; font-weight: bold; line-height: 1; vertical-align: 4px; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
 button.help-btn::after { content: ""; position: absolute; top: -9px; right: -9px; bottom: -9px; left: -9px; }
 button.help-btn[aria-expanded="true"] { background: var(--btn-primary); color: var(--btn-text); border-color: var(--btn-primary); }
 input { padding: 10px; font-size: 14px; background: var(--input-bg); color: var(--input-text); border: 1px solid var(--input-border); border-radius: 4px; width: 200px; margin: 5px; }
