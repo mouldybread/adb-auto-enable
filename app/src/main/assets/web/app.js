@@ -81,8 +81,8 @@
             textEl.textContent = text;
         }
         
-        // The pairing outcome also shows under the pairing fields, as an icon and a word, so it
-        // is next to the thing the user just did and not only in the bar at the top.
+        // A pairing failure also shows under the pairing fields, as an icon and a word, so it is
+        // next to the thing the user just did. A success only shows in the bar at the top.
         function setPairResult(ok, text) {
             const el = document.getElementById('pair-result');
             el.className = 'status ' + (ok ? 'good' : 'bad');
@@ -214,10 +214,10 @@
                     document.getElementById('pairing-card').classList.toggle('hidden', data.isPaired);
                     document.getElementById('reset-pairing-button').classList.toggle('hidden', !data.isPaired);
                     
-                    // The permission box is always shown. A granted permission shows as granted
-                    // whether or not the device is paired. Without it, the box says "Pair first"
-                    // before pairing, and after pairing it shows the Wireless debugging state and
-                    // the button to ask again.
+                    // The permission is a row in the status box. A granted permission shows as granted
+                    // whether or not the device is paired. Without it, the row says "Pair first"
+                    // before pairing, and after pairing it says "Not granted" and the box shows the
+                    // button to ask again, with a note when Wireless debugging is off.
                     const granted = data.secureSettingsGranted === true;
                     const missing = data.isPaired && !granted;
                     let permissionHtml = '<span class="status">Pair first</span>';
@@ -227,9 +227,6 @@
                         permissionHtml = badge(false, 'Not granted');
                     }
                     document.getElementById('permission-status').innerHTML = permissionHtml;
-                    document.getElementById('wireless-debugging-status').innerHTML =
-                        badge(!!data.wirelessDebuggingOn, data.wirelessDebuggingOn ? 'On' : 'Off');
-                    document.getElementById('wireless-debugging-row').classList.toggle('hidden', !missing);
                     document.getElementById('wireless-debugging-hint').classList.toggle('hidden', !(missing && !data.wirelessDebuggingOn));
                     document.getElementById('secure-settings-retry-button').classList.toggle('hidden', !missing);
                     
@@ -642,9 +639,8 @@
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
-                    const message = data.message || 'Device paired';
-                    showResult(message, true);
-                    setPairResult(true, message);
+                    showResult(data.message || 'Device paired', true);
+                    clearPairResult();
                     document.getElementById('pair-code').value = '';
                     setTimeout(refreshStatus, 2000);
                 } else {

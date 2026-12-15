@@ -119,6 +119,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .status-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
 .status-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--row-border); }
 .status-row:last-child { border-bottom: none; }
+.status-list .status-row:nth-last-child(-n+2) { border-bottom: none; }
 .card > .status-row { border-bottom: none; }
 .status-label { font-weight: bold; color: var(--subheading); min-width: 130px; }
 .status-value { flex: 1; text-align: right; overflow-wrap: anywhere; }
@@ -135,6 +136,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
     h1 { font-size: 22px; }
     h1 img { width: 40px; height: 40px; }
     .status-list { grid-template-columns: 1fr; }
+    .status-list .status-row:nth-last-child(2) { border-bottom: 1px solid var(--row-border); }
     .status-label { min-width: 0; }
     .form-row input { flex: 1 1 100%; width: 100%; }
     .status-row { flex-wrap: wrap; }
