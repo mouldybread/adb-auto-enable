@@ -46,6 +46,13 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // The app name is drawn on the page itself, centred under the logo, so the small title
+        // bar is not needed. Some themes (and TV) have no action bar at all.
+        android.app.ActionBar titleBar = getActionBar();
+        if (titleBar != null) {
+            titleBar.hide();
+        }
+
         // Read web server preference
         prefs = NetworkUtils.getDeviceProtectedPrefs(this, PREFS_NAME);
         boolean webServerEnabled = prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true);
@@ -65,14 +72,21 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(40, 40, 40, 40);
 
-        // App logo above the address of the web interface
+        // App logo at the top
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
         logo.setContentDescription("ADB Auto-Enable logo");
-        logo.setPadding(0, 0, 0, 20);
+        logo.setPadding(0, 0, 0, 10);
 
-        // The title bar already shows the app name, so the first line is the address of the web
-        // interface, centred under the logo
+        // The app name, centred under the logo and above the address of the web interface
+        TextView titleText = new TextView(this);
+        titleText.setText("ADB Auto-Enable");
+        titleText.setTextSize(26);
+        titleText.setTypeface(Typeface.DEFAULT_BOLD);
+        titleText.setGravity(Gravity.CENTER_HORIZONTAL);
+        titleText.setPadding(0, 0, 0, 20);
+
+        // The address of the web interface, centred under the app name
         TextView urlText = new TextView(this);
         urlText.setTextSize(20);
         urlText.setTextColor(0xFF2196F3);
@@ -142,6 +156,7 @@ public class MainActivity extends Activity {
         });
 
         layout.addView(logo);
+        layout.addView(titleText);
         layout.addView(urlText);
         layout.addView(codeText);
         layout.addView(newCodeButton, buttonParams);

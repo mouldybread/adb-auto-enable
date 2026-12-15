@@ -218,10 +218,10 @@
                         badge(data.isPaired, data.isPaired ? 'Paired' : 'Not paired', 'compact');
                     if (!switchPortEnabled) {
                         document.getElementById('port-status').innerHTML =
-                            '<span class="status">Not used (port switching is off)</span>';
+                            '<span class="status compact">Not used (port switching is off)</span>';
                     } else {
                         document.getElementById('port-status').innerHTML =
-                            badge(data.adb5555Available, data.adb5555Available ? 'Available' : 'Not available');
+                            badge(data.adb5555Available, data.adb5555Available ? 'Available' : 'Not available', 'compact');
                     }
                     renderLastStatus(data);
                     document.getElementById('current-port').textContent = lastKnownPortText(data);
