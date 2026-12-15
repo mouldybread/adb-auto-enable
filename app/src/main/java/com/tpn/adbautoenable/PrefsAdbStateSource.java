@@ -10,6 +10,7 @@ import android.provider.Settings;
 import android.util.Log;
 
 import com.tpn.adbautoenable.esphome.AdbStateSource;
+import com.tpn.adbautoenable.esphome.EsphomeSettings;
 import com.tpn.adbautoenable.esphome.PrefsRunStore;
 import com.tpn.adbautoenable.esphome.RunRecord;
 import com.tpn.adbautoenable.esphome.RunStore;
@@ -21,9 +22,15 @@ import java.net.Socket;
  * Reads the state of wireless ADB for the ESPHome entities, the same way the web interface's
  * status route does: the same preference keys, the same Settings.Global value, the same probe
  * of the target port and the same CurrentPortResolver. It lives in this package because
- * PortStateStore and CurrentPortResolver are package-private. Nothing here writes anything.
+ * PortStateStore, CurrentPortResolver and AdbControls are package-private.
+ *
  * The Run setup now button does what POST /api/test does: it hands a BOOT_COMPLETED broadcast
- * to BootReceiver on its own thread.
+ * to BootReceiver on its own thread. The controls (CP4) do what the web routes do, through the
+ * same AdbControls: the two settings, switch port now, find port now and the permission request.
+ * AdbControls is one instance for the whole process, so its guards (the port configuration guard,
+ * the one-at-a-time permission request, the find-port limit) hold for the web page and for Home
+ * Assistant together. Find port now and the permission request are also refused while a port
+ * configuration (boot setup or a manual switch) is running. Every action returns at once.
  */
 public final class PrefsAdbStateSource implements AdbStateSource {
     private static final String TAG = "ADBAutoEnable";
@@ -109,6 +116,79 @@ public final class PrefsAdbStateSource implements AdbStateSource {
         }, "esphome-run-setup");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    // ---- The controls (CP4) ---------------------------------------------------------------
+
+    @Override public boolean controlsEnabled() {
+        return EsphomeSettings.isControlsEnabled(prefs);
+    }
+
+    @Override public Boolean portSwitchingOn() {
+        return controls().isPortSwitchEnabled();
+    }
+
+    @Override public int targetPortSetting() {
+        return controls().getTargetPort();
+    }
+
+    @Override public void setPortSwitching(boolean enabled) {
+        controls().setPortSwitchEnabled(enabled);
+    }
+
+    @Override public boolean setTargetPort(int port) {
+        return controls().setTargetPort(port);
+    }
+
+    /** AdbControls starts the switch on its own thread, and refuses it while another one runs. */
+    @Override public void switchPortNow() {
+        try {
+            Log.i(TAG, "Switch port now from ESPHome: " + controls().startPortSwitch());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Switch port now from ESPHome could not start ("
+                    + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    @Override public void findPortNow() {
+        if (portConfigurationRunning()) {
+            Log.i(TAG, "Find port now from ESPHome refused: a port configuration is running");
+            return;
+        }
+        try {
+            Log.i(TAG, "Find port now from ESPHome: " + controls().startFindPort());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Find port now from ESPHome could not start ("
+                    + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /** The request waits for the device, so it runs on its own thread. */
+    @Override public void requestPermissionNow() {
+        if (portConfigurationRunning()) {
+            Log.i(TAG, "Permission request from ESPHome refused: a port configuration is running");
+            return;
+        }
+        Thread thread = new Thread(() -> {
+            try {
+                AdbControls.PermissionAttempt attempt = controls().requestSecureSettingsPermission();
+                Log.i(TAG, "Permission request from ESPHome: "
+                        + (attempt.busy ? "another request was running" : attempt.outcome));
+            } catch (Throwable t) {
+                Log.w(TAG, "Permission request from ESPHome failed ("
+                        + t.getClass().getSimpleName() + ")");
+            }
+        }, "esphome-request-permission");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private AdbControls controls() {
+        return AdbControls.get(context);
+    }
+
+    private boolean portConfigurationRunning() {
+        return PortConfigGuard.SHARED.isHeld(SystemClock.elapsedRealtime());
     }
 
     private int targetPort() {

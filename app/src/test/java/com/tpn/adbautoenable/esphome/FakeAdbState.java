@@ -1,5 +1,7 @@
 package com.tpn.adbautoenable.esphome;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** A state source for the tests: every value can be changed, every call is counted. */
@@ -17,9 +19,19 @@ final class FakeAdbState implements AdbStateSource {
             new RunRecord(5, 2, 1700000000000L, RunReason.OK, RunReason.PORT_NOT_FOUND);
     volatile boolean failReads;
 
+    /** The controls setting. Off by default, as in the app. */
+    volatile boolean controls;
+    volatile Boolean portSwitching = Boolean.TRUE;
+    volatile int targetPortValue = 5555;
+
     final AtomicInteger probeCalls = new AtomicInteger();
     final AtomicInteger uptimeCalls = new AtomicInteger();
     final AtomicInteger runSetupCalls = new AtomicInteger();
+    final AtomicInteger switchPortCalls = new AtomicInteger();
+    final AtomicInteger findPortCalls = new AtomicInteger();
+    final AtomicInteger permissionCalls = new AtomicInteger();
+    final List<Boolean> portSwitchingSets = new CopyOnWriteArrayList<>();
+    final List<Integer> targetPortsSet = new CopyOnWriteArrayList<>();
 
     private void check() {
         if (failReads) {
@@ -81,5 +93,42 @@ final class FakeAdbState implements AdbStateSource {
 
     @Override public void runSetupNow() {
         runSetupCalls.incrementAndGet();
+    }
+
+    @Override public boolean controlsEnabled() {
+        return controls;
+    }
+
+    @Override public Boolean portSwitchingOn() {
+        check();
+        return portSwitching;
+    }
+
+    @Override public int targetPortSetting() {
+        check();
+        return targetPortValue;
+    }
+
+    @Override public void setPortSwitching(boolean enabled) {
+        portSwitchingSets.add(enabled);
+        portSwitching = enabled;
+    }
+
+    @Override public boolean setTargetPort(int port) {
+        targetPortsSet.add(port);
+        targetPortValue = port;
+        return true;
+    }
+
+    @Override public void switchPortNow() {
+        switchPortCalls.incrementAndGet();
+    }
+
+    @Override public void findPortNow() {
+        findPortCalls.incrementAndGet();
+    }
+
+    @Override public void requestPermissionNow() {
+        permissionCalls.incrementAndGet();
     }
 }
