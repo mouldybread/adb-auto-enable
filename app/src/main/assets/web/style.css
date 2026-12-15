@@ -82,8 +82,8 @@ body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padd
 .card-row .card button:not(.help-btn) { width: 100%; margin: 5px 0; }
 .page-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 20px; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-h1 { display: flex; align-items: center; gap: 10px; color: var(--heading); margin: 0; }
-h1 img { flex-shrink: 0; }
+h1 { display: flex; align-items: center; gap: 12px; color: var(--heading); margin: 0; }
+h1 img { flex-shrink: 0; width: 48px; height: 48px; }
 h2 { color: var(--subheading); font-size: 18px; border-bottom: 2px solid var(--accent-line); padding-bottom: 10px; }
 h2.with-action { display: flex; align-items: center; }
 h2 .icon { color: var(--accent-line); }
@@ -119,6 +119,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .status-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
 .status-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--row-border); }
 .status-row:last-child { border-bottom: none; }
+.card > .status-row { border-bottom: none; }
 .status-label { font-weight: bold; color: var(--subheading); min-width: 130px; }
 .status-value { flex: 1; text-align: right; overflow-wrap: anywhere; }
 .status-row button { margin: 0; flex-shrink: 0; }
@@ -132,6 +133,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 @media (max-width: 640px) {
     body { margin: 10px auto; padding: 10px; }
     h1 { font-size: 22px; }
+    h1 img { width: 40px; height: 40px; }
     .status-list { grid-template-columns: 1fr; }
     .status-label { min-width: 0; }
     .form-row input { flex: 1 1 100%; width: 100%; }

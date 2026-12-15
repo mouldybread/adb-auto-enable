@@ -5,6 +5,8 @@
         let logsFailures = 0;
         let logsInFlight = false;
         let logsScrollToEnd = true;
+        let webServerArmed = false;
+        let webServerArmTimer = null;
         
         // Icons come from the sprite at the top of index.html. They are drawn in the text colour.
         function icon(name) {
@@ -241,11 +243,14 @@
                         switchPortEnabled ? 'power' : 'play',
                         switchPortEnabled ? 'Turn Off' : 'Turn On',
                         switchPortEnabled ? 'warning' : 'secondary');
-                    setToggle(document.getElementById('web-server-button'),
-                        webServerEnabled ? 'false' : 'true',
-                        webServerEnabled ? 'power' : 'play',
-                        webServerEnabled ? 'Disable' : 'Enable',
-                        webServerEnabled ? 'danger' : 'secondary');
+                    // While the Disable button waits for its second press, the refresh leaves it alone.
+                    if (!webServerArmed) {
+                        setToggle(document.getElementById('web-server-button'),
+                            webServerEnabled ? 'false' : 'true',
+                            webServerEnabled ? 'power' : 'play',
+                            webServerEnabled ? 'Disable' : 'Enable',
+                            webServerEnabled ? 'danger' : 'secondary');
+                    }
                     
                     const saveSwitchBtn = document.getElementById('save-switch-button');
                     saveSwitchBtn.disabled = !switchPortEnabled;
@@ -338,9 +343,29 @@
             });
         }
         
+        // Putting the Disable button back to normal after the three seconds are over.
+        function disarmWebServer() {
+            webServerArmed = false;
+            clearTimeout(webServerArmTimer);
+            webServerArmTimer = null;
+            refreshStatus();
+        }
+        
+        // Disabling the web server takes two presses within three seconds, so a stray tap cannot
+        // switch it off. The first press turns the button into "Press again"; enabling is one press.
         function toggleWebServer(enable) {
-            if (!enable && !confirm('Are you sure you want to disable the web server? Once disabled, you will need to restart the app or use another method to access configuration settings.')) {
-                return;
+            if (!enable) {
+                if (!webServerArmed) {
+                    webServerArmed = true;
+                    const button = document.getElementById('web-server-button');
+                    button.className = 'warning';
+                    button.innerHTML = icon('power') + 'Press again';
+                    webServerArmTimer = setTimeout(disarmWebServer, 3000);
+                    return;
+                }
+                webServerArmed = false;
+                clearTimeout(webServerArmTimer);
+                webServerArmTimer = null;
             }
             
             showActivity('Updating web server setting...');

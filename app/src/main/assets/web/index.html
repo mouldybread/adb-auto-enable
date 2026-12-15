@@ -41,7 +41,7 @@
     </div>
 
     <div class="page-header">
-        <h1><img src="/logo.svg" alt="" width="36" height="36"> ADB Auto-Enable Configuration</h1>
+        <h1><img src="/logo.svg" alt="" width="48" height="48"> ADB Auto-Enable Configuration</h1>
         <div class="header-actions">
             <button type="button" id="theme-toggle" class="theme-toggle">Theme</button>
             <button type="button" class="header-btn" data-action="logout"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>Log out</button>
@@ -72,6 +72,30 @@
                 <div class="status-label">Wireless Debugging Port:</div>
                 <div class="status-value" id="current-port">Loading...</div>
             </div>
+        </div>
+    </div>
+    
+    <div class="card-row">
+        <div class="card" id="switch-port-card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Port Switching<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-switching" aria-expanded="false" aria-controls="help-switching" aria-label="Help: Port Switching">?</button></h2>
+            <div id="help-switching" class="help-pop hidden" role="note">
+                When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone. The button shows what pressing it does.
+            </div>
+            <button id="switch-port-button" data-action="toggleSwitchPort" data-arg="false" class="secondary" disabled>Loading...</button>
+        </div>
+        <div class="card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Web Interface<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-web" aria-expanded="false" aria-controls="help-web" aria-label="Help: Web Interface">?</button></h2>
+            <div id="help-web" class="help-pop hidden" role="note">
+                Disable the web server to run completely silent on future boots and reduce resource usage. The button shows what pressing it does. Disable needs a second press within 3 seconds, to avoid an accidental tap.
+            </div>
+            <button id="web-server-button" data-action="toggleWebServer" data-arg="false" class="secondary" disabled>Loading...</button>
+        </div>
+        <div class="card">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-test" aria-expanded="false" aria-controls="help-test" aria-label="Help: Run Setup">?</button></h2>
+            <div id="help-test" class="help-pop hidden" role="note">
+                Runs the full boot configuration sequence now, the same one the app runs at boot. Progress shows in the logs below.
+            </div>
+            <button data-action="runTest"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup Now</button>
         </div>
     </div>
     
@@ -121,30 +145,6 @@
             <button data-action="saveTargetPort" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save Port</button>
             <button id="save-switch-button" data-action="saveAndSwitchPort" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save &amp; Switch</button>
             <button id="switch-now-button" data-action="switchPort" class="hidden"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Now</button>
-        </div>
-    </div>
-    
-    <div class="card-row">
-        <div class="card" id="switch-port-card">
-            <h2><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Port Switching<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-switching" aria-expanded="false" aria-controls="help-switching" aria-label="Help: Port Switching">?</button></h2>
-            <div id="help-switching" class="help-pop hidden" role="note">
-                When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone. The button shows what pressing it does.
-            </div>
-            <button id="switch-port-button" data-action="toggleSwitchPort" data-arg="false" class="secondary" disabled>Loading...</button>
-        </div>
-        <div class="card">
-            <h2><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Web Interface<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-web" aria-expanded="false" aria-controls="help-web" aria-label="Help: Web Interface">?</button></h2>
-            <div id="help-web" class="help-pop hidden" role="note">
-                Disable the web server to run completely silent on future boots and reduce resource usage. The button shows what pressing it does.
-            </div>
-            <button id="web-server-button" data-action="toggleWebServer" data-arg="false" class="secondary" disabled>Loading...</button>
-        </div>
-        <div class="card">
-            <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-test" aria-expanded="false" aria-controls="help-test" aria-label="Help: Run Setup">?</button></h2>
-            <div id="help-test" class="help-pop hidden" role="note">
-                Runs the full boot configuration sequence now, the same one the app runs at boot. Progress shows in the logs below.
-            </div>
-            <button data-action="runTest"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup Now</button>
         </div>
     </div>
     
