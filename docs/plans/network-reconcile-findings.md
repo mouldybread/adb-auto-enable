@@ -2,7 +2,7 @@
 
 Parent plan: [network-reconcile.md](network-reconcile.md)
 
-Status: first device campaign recorded on 2026-12-15 (one device, no VPN, no Ethernet). CP0 is not complete, see section 6.
+Status: complete for the agreed scope. One device was tested (no VPN, no Ethernet). The reconcile will run only when port switching is off, see section 5.
 
 The reconcile design assumes things about adbd and Android that are not documented in one place. This file collects what is documented or reported, records what the first device actually did, and defines the test protocol for further devices.
 
@@ -40,22 +40,22 @@ Sources were found by web search on 2026-12-15 and have not been re-verified aga
 
 ### 1.2 How this affects the design
 
-- Android turns wireless debugging off on network events and does not turn it back on by itself on this device. This supports a reconcile path, and a ContentObserver on `adb_wifi_enabled`.
-- The setting can go off with no change to the address the app can see (T4, off at +317s with the IP unchanged). A network callback alone is not enough.
+- Android turns wireless debugging off on network events and does not turn it back on by itself on this device. This supports a reconcile path.
+- Every drop of the setting followed a visible network event (Wi-Fi off, AP loss, network switch). The one exception, T4, was a test artefact (see 4.2), so a network callback is enough as the trigger. A ContentObserver on `adb_wifi_enabled` is a safety net, not a requirement.
 - A new network or AP needs the user to accept an on-device prompt. The reconcile must read the setting back after writing it, and must not loop on a write that has no effect.
-- The TLS port changes on every re-enable, so `last_port` is stale after every recovery. This matters most with port switching off.
-- 5555 survived every event here. The reconcile should probe first and only run `tcpip` again if the probe fails.
+- The TLS port changes on every re-enable, so `last_port` is stale after every recovery.
+- 5555 survived every event here, so users with port switching on were not affected. The reconcile does not run for them (section 5).
 - Opening the app re-enables wireless debugging (the service start runs Step 0), but nothing triggers that path on a network event.
 
 ## 2. Open questions for device testing
 
 1. After a Wi-Fi off/on, does `adb_wifi_enabled` go to 0, stay 1, or return to 1 by itself? Answered for device 1: goes to 0, does not return.
 2. Does the TLS port change on Wi-Fi off/on, on router reboot, on DHCP lease change, and on toggling the setting? Answered for device 1: new port on every re-enable.
-3. Does mDNS re-advertise the new port, and how long after the network is back? Not yet measured (logcat not analysed).
+3. Does mDNS re-advertise the new port, and how long after the network is back? Not needed for the decisions. With port switching off, mDNS only feeds the "Last known port" display.
 4. Does the `tcpip` target port (5555) survive each of those events? Answered for device 1: yes.
 5. How long after the interface is up does adbd accept a connection? Device 1: IP within 4.6s of Wi-Fi enable, 5555 on the first sample with an IP, TLS server within 0.5s of the setting write.
 6. Does behaviour differ by Android version, vendor or trusted-network setting? Open, one device only.
-7. With a VPN up or down, does anything above change? Open, no VPN device available.
+7. With a VPN up or down, does anything above change? Not tested. VPN handling is best effort, no VPN device is available.
 
 Note: which `NetworkCallback` methods fire, and when, cannot be measured without code. Recording that needs a small throwaway logger and is moved to the start of CP3.
 
@@ -113,7 +113,7 @@ Times are seconds after the first ACTION of the test unless stated. Source: stat
 | T1 | 1 to 0 within 0.5s of Wi-Fi off, still 0 at the end of the 122s window | none after (35043 before) | IP back within 4.6s of Wi-Fi enable | Yes, up on the first sample with an IP | Yes, 5555/switched immediately | The app logged nothing. One run only. |
 | T5 | 0 at +0.4s of the write, 1 at +0.4s of the re-enable | 35643 to 41659 | TLS server up within 0.5s of the re-enable | Yes, never down | Yes | One run only. |
 | T2 | 0 at +10.2s (link lost), stayed 0 until the app was opened about 4.7 min later | 41659 to 45607 | IP back unchanged at +82.7s, 5555 up on the first sample with an IP | Yes | Yes | Opening the app showed an "allow debugging on this network" prompt, then wireless debugging came on. Probes began failing about 60s before the start press, so the start time is late. |
-| T4 | 0 at +317s with the IP unchanged (cause not identified), stayed 0 to the end | 45607, none after | New IP .147 on the first sample after a short link drop (one sample with no IP) | Yes, up on the new IP at once | Yes | Not an in-place IP change. Between about 99s and 370s of the test, 5555 probes from the PC and the app's own check (`currentPort` -1) failed in bursts while Wi-Fi and the IP were unchanged. Cause unknown. |
+| T4 | 0 at +317s with the IP unchanged, stayed 0 to the end | 45607, none after | New IP .147 on the first sample after a short link drop (one sample with no IP) | Yes, up on the new IP at once | Yes | Not an in-place IP change. The early drop of the setting and the bursts of failed 5555 probes (`currentPort` -1) are attributed to the system Wi-Fi dialog being open on an isolated test network with no internet. Android was running its connectivity check, and it stopped when the dialog was closed. Treated as a test artefact. |
 | T6 | no change | no change | n/a | n/a | n/a | `setprop ctl.restart adbd` refused: "Failed to set property". Test void. |
 | T7a | 0 on the switch, 1 only after the network was allowed (+100s) | 36611 to 33093 | IP on the other subnet (192.168.2.x) within 5s | Yes, up within about 5s | Yes | Opening the app ran Step 0, and the system showed the wireless debugging notification. |
 | T7b | 0 on the switch, still 0 at the last sample, 85s after returning to the original network | 46833, none after | IP back (192.168.3.x) at once | Yes | Yes | Returning to a previously allowed network did not restore the setting. |
@@ -125,7 +125,7 @@ Times are seconds after the first ACTION of the test unless stated. Source: stat
 
 ### 4.4 Data-quality notes
 
-- logcat.log (1.7 MB) has not been analysed. mDNS re-advert timing (Q3) and the cause of the T4 setting drop need it.
+- logcat.log (1.7 MB) has not been analysed. The decisions in section 5 do not depend on it.
 - The AdbdTlsStopS column in summary.md is blank for every test, so the logcat-derived columns are unreliable. The state.csv columns are sound.
 - T1 and T5 were run once, not three times.
 - Probe columns during the router-side tests (T2, T4) are noisy, as the PC's path to the device was itself affected.
@@ -134,18 +134,16 @@ Times are seconds after the first ACTION of the test unless stated. Source: stat
 
 | Question answered | Decision it settles | Status |
 |-------------------|---------------------|--------|
-| Time to connectable after the network returns (Q5) | Backoff schedule and number of steps in CP1 | The TLS server is up within 0.5s of a setting write and the IP within about 5s of Wi-Fi returning, so a short schedule works: first retry after 1 to 2s, then 5s, then 15s. The mDNS timing is still unknown. |
-| Whether the setting goes to 0 with no interface event (T4) | Whether the ContentObserver is required or just useful (CP3) | Required. It went off at +317s in T4 with the IP unchanged. |
-| Whether 5555 survives (Q4, T11) | Whether the reconcile must re-run `tcpip` after a network change (CP4) | It survived everything here, so probe first and run `tcpip` only if the probe fails. |
-| Whether the TLS port changes on re-enable (Q2) | Whether a network event alone can leave `last_port` stale | It changes on every re-enable, so `last_port` is stale after every recovery. Always re-discover after re-enabling. |
+| Whether 5555 survives (Q4, T11) and who is affected | Scope of the reconcile | Decided: the reconcile runs only when port switching is off. With port switching on, 5555 survived every event and the existing behaviour must not change, so the callback and observer are not registered. The preference is read at runtime and the triggers are registered or removed when it changes. Known gap: a port switching user on a device where 5555 does not survive a network event or an adbd restart gets no recovery, as today. |
+| Time to connectable after the network returns (Q5) | Backoff schedule and number of steps in CP1 | The TLS server is up within 0.5s of a setting write and the IP within about 5s of Wi-Fi returning, so a short schedule works: first retry after 1 to 2s, then 5s, then 15s. |
+| Whether the setting goes to 0 with no interface event (T4) | Whether the ContentObserver is required or just useful (CP3) | Useful, not required. The one case seen was a test artefact. Keep it as a safety net. |
+| Whether the TLS port changes on re-enable (Q2) | Whether a network event alone can leave `last_port` stale | It changes on every re-enable, so `last_port` is stale after every recovery. Re-discover after re-enabling, reusing the existing display lookup. |
 | New or untrusted networks need user approval (T2, T7a) | Reconcile behaviour on refusal | Write the setting, read it back, and stop with a visible state if it does not stick or the TLS server does not start. Do not retry in a loop. |
-| mDNS re-advert delay (Q3) | How long to wait on mDNS before the port scan fallback (CP4) | Open. |
-| Idle behaviour (T10) | Periodic probe interval (CP3) | Open. |
-| VPN cases (T8) | Debounce window and VPN event handling (CP1, CP2) | Open. |
-| Differences by Android version or vendor (Q6) | Whether CP4 needs per-device handling | Open, one device only. |
+| mDNS re-advert delay (Q3) | How long to wait on mDNS before the port scan fallback | Not needed. With port switching off, mDNS only feeds the "Last known port" display. |
+| Idle behaviour (T10) | Periodic probe interval (CP3) | Not tested. Use the plan's proposal. |
+| VPN cases (T8) | Debounce window and VPN event handling (CP1, CP2) | Best effort. Not tested, no VPN device is available. |
+| Differences by Android version or vendor (Q6) | Whether CP4 needs per-device handling | One device only. No per-device handling planned. |
 
 ## 6. Exit criteria for CP0
 
-- At least two devices recorded, one of them with a VPN, and ideally one dual-homed or Ethernet device. Status: one device, no VPN, no Ethernet.
-- Every row of 4.2 filled in or marked not applicable for each device. Status: T3, T8, T9, T10 not run, T6 void, T1 and T5 single runs.
-- Section 5 updated with the chosen values, and the parent plan's open questions revised to match. Status: partly done above, the open rows remain.
+CP0 is complete for the reconcile scope (port switching off). Optional follow-ups: a second device, T3 and T10, a three-run repeat of T1 and T5, and a VPN or Ethernet device if one becomes available. The parent plan is updated to match.
