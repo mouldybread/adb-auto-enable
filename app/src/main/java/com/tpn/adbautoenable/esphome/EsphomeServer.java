@@ -1,0 +1,334 @@
+package com.tpn.adbautoenable.esphome;
+
+import com.tpn.adbautoenable.esphome.protocol.Message;
+import com.tpn.adbautoenable.esphome.protocol.MessageDecoder;
+import com.tpn.adbautoenable.esphome.protocol.MessageIds;
+import com.tpn.adbautoenable.esphome.protocol.Messages;
+import com.tpn.adbautoenable.esphome.protocol.PlainFrames;
+import com.tpn.adbautoenable.esphome.protocol.ProtocolException;
+
+import java.io.BufferedInputStream;
+import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The ESPHome native API server: plaintext frames, the hello, device info, ping, disconnect, an
+ * empty entity list. It binds the first free port from 6053 (see PortFallback), takes a few
+ * clients at most, and does no work for a client that has not said hello. It never touches the
+ * main thread: one accept thread and one thread for each client. Plaintext is allowed only when
+ * the caller says so (debug builds and the tests); otherwise every connection is closed at once,
+ * because encryption comes in a later checkpoint. No Android classes.
+ */
+public final class EsphomeServer {
+    public static final String ESPHOME_VERSION = "2026.11.3";
+    public static final long API_MAJOR = 1;
+    public static final long API_MINOR = 19;
+    public static final String SERVER_INFO = "adb-auto-enable";
+    public static final int MAX_CLIENTS = 4;
+    public static final int HANDSHAKE_TIMEOUT_MS = 10000;
+    public static final int IDLE_TIMEOUT_MS = 90000;
+
+    private final EsphomeIdentity identity;
+    private final DeviceDetails details;
+    private final boolean allowPlaintext;
+    private final EsphomeLog log;
+
+    private int firstPort = EsphomeSettings.PREFERRED_PORT;
+    private int portCount = EsphomeSettings.PORT_COUNT;
+    private int maxClients = MAX_CLIENTS;
+    private int handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS;
+    private int idleTimeoutMs = IDLE_TIMEOUT_MS;
+
+    private final Object lock = new Object();
+    private final List<Client> clients = new ArrayList<>();
+    private ServerSocket serverSocket;
+    private Thread acceptThread;
+    private int boundPort = EsphomeSettings.PREFERRED_PORT;
+    private boolean started;
+    private boolean stopped;
+
+    public EsphomeServer(EsphomeIdentity identity, DeviceDetails details, boolean allowPlaintext,
+                         EsphomeLog log) {
+        this.identity = identity;
+        this.details = details;
+        this.allowPlaintext = allowPlaintext;
+        this.log = log == null ? EsphomeLog.NONE : log;
+    }
+
+    /** For the tests: another port range. Call before start(). */
+    public EsphomeServer withPorts(int first, int count) {
+        this.firstPort = first;
+        this.portCount = count;
+        return this;
+    }
+
+    /** For the tests. Call before start(). */
+    public EsphomeServer withMaxClients(int max) {
+        this.maxClients = max;
+        return this;
+    }
+
+    /** For the tests. Call before start(). */
+    public EsphomeServer withTimeouts(int handshakeMs, int idleMs) {
+        this.handshakeTimeoutMs = handshakeMs;
+        this.idleTimeoutMs = idleMs;
+        return this;
+    }
+
+    /** Binds the port and starts accepting. Throws when no port in the range binds. */
+    public void start() throws IOException {
+        synchronized (lock) {
+            if (started) {
+                throw new IllegalStateException("The server was started already");
+            }
+            started = true;
+        }
+        PortFallback.Result<ServerSocket> bound =
+                PortFallback.firstFree(firstPort, portCount, EsphomeServer::bind);
+        synchronized (lock) {
+            if (stopped) {
+                closeQuietly(bound.value);
+                return;
+            }
+            final ServerSocket server = bound.value;
+            serverSocket = server;
+            boundPort = bound.port;
+            acceptThread = new Thread(() -> acceptLoop(server), "esphome-accept");
+            acceptThread.setDaemon(true);
+            acceptThread.start();
+        }
+        if (bound.port != EsphomeSettings.PREFERRED_PORT) {
+            log.warn("Port " + EsphomeSettings.PREFERRED_PORT + " is busy, the ESPHome server uses port "
+                    + bound.port);
+        }
+        log.info("The ESPHome server is listening on port " + bound.port);
+    }
+
+    public void stop() {
+        ServerSocket server;
+        Thread thread;
+        List<Client> snapshot;
+        synchronized (lock) {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            server = serverSocket;
+            thread = acceptThread;
+            snapshot = new ArrayList<>(clients);
+        }
+        closeQuietly(server);
+        for (Client client : snapshot) {
+            client.close();
+        }
+        if (thread != null && thread != Thread.currentThread()) {
+            try {
+                thread.join(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    public boolean isRunning() {
+        synchronized (lock) {
+            return serverSocket != null && !stopped && acceptThread != null
+                    && acceptThread.isAlive();
+        }
+    }
+
+    /** The port really bound; 6053, the preferred port, when the server is not running. */
+    public int getPort() {
+        synchronized (lock) {
+            boolean running = serverSocket != null && !stopped && acceptThread != null
+                    && acceptThread.isAlive();
+            return running ? boundPort : EsphomeSettings.PREFERRED_PORT;
+        }
+    }
+
+    public int clientCount() {
+        synchronized (lock) {
+            return clients.size();
+        }
+    }
+
+    private boolean isStopped() {
+        synchronized (lock) {
+            return stopped;
+        }
+    }
+
+    private static ServerSocket bind(int port) throws IOException {
+        ServerSocket socket = new ServerSocket();
+        try {
+            socket.setReuseAddress(true);
+            socket.bind(new InetSocketAddress(port));
+            return socket;
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(socket);
+            throw e;
+        }
+    }
+
+    private static void closeQuietly(Closeable closeable) {
+        if (closeable == null) {
+            return;
+        }
+        try {
+            closeable.close();
+        } catch (IOException ignored) {
+            // nothing to do
+        }
+    }
+
+    private void acceptLoop(ServerSocket server) {
+        try {
+            while (true) {
+                Socket socket = server.accept();
+                admit(socket);
+            }
+        } catch (IOException e) {
+            if (!isStopped()) {
+                log.warn("The ESPHome server stopped accepting connections ("
+                        + e.getClass().getSimpleName() + ")");
+            }
+        } catch (RuntimeException e) {
+            log.warn("The ESPHome accept loop failed (" + e.getClass().getSimpleName() + ")");
+        } finally {
+            closeQuietly(server);
+        }
+    }
+
+    private void admit(Socket socket) {
+        if (!allowPlaintext) {
+            log.info("Refused a connection: this build takes encrypted connections only");
+            closeQuietly(socket);
+            return;
+        }
+        Client client = new Client(socket);
+        boolean accepted;
+        synchronized (lock) {
+            accepted = !stopped && clients.size() < maxClients;
+            if (accepted) {
+                clients.add(client);
+            }
+        }
+        if (!accepted) {
+            log.info("Refused a connection: too many clients");
+            closeQuietly(socket);
+            return;
+        }
+        Thread thread = new Thread(client, "esphome-client");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private final class Client implements Runnable {
+        private final Socket socket;
+        private final Object writeLock = new Object();
+        private OutputStream out;
+
+        Client(Socket socket) {
+            this.socket = socket;
+        }
+
+        void close() {
+            closeQuietly(socket);
+        }
+
+        @Override public void run() {
+            try {
+                socket.setTcpNoDelay(true);
+                socket.setSoTimeout(handshakeTimeoutMs);
+                InputStream in = new BufferedInputStream(socket.getInputStream(), 1024);
+                out = socket.getOutputStream();
+                serve(in);
+            } catch (ProtocolException e) {
+                log.info("Closed a client: " + e.getMessage());
+            } catch (IOException e) {
+                log.info("Closed a client (" + e.getClass().getSimpleName() + ")");
+            } catch (RuntimeException e) {
+                log.warn("A client handler failed (" + e.getClass().getSimpleName() + ")");
+            } finally {
+                closeQuietly(socket);
+                synchronized (lock) {
+                    clients.remove(this);
+                }
+            }
+        }
+
+        private void serve(InputStream in) throws IOException {
+            boolean greeted = false;
+            while (true) {
+                PlainFrames.Frame frame = PlainFrames.read(in);
+                if (frame == null) {
+                    return;
+                }
+                if (!greeted) {
+                    if (frame.type != MessageIds.HELLO_REQUEST) {
+                        throw new ProtocolException("the first message was not a hello");
+                    }
+                    Messages.HelloRequest.decode(frame.payload);
+                    send(new Messages.HelloResponse(API_MAJOR, API_MINOR, SERVER_INFO,
+                            identity.name));
+                    greeted = true;
+                    socket.setSoTimeout(idleTimeoutMs);
+                    continue;
+                }
+                Message message = MessageDecoder.decode(frame.type, frame.payload);
+                switch (message.id()) {
+                    case MessageIds.PING_REQUEST:
+                        send(new Messages.Empty(MessageIds.PING_RESPONSE));
+                        break;
+                    case MessageIds.DEVICE_INFO_REQUEST:
+                        send(deviceInfo());
+                        break;
+                    case MessageIds.LIST_ENTITIES_REQUEST:
+                        send(new Messages.Empty(MessageIds.LIST_ENTITIES_DONE_RESPONSE));
+                        break;
+                    case MessageIds.SUBSCRIBE_STATES_REQUEST:
+                        break;
+                    case MessageIds.DEVICE_CAPABILITIES_REQUEST:
+                        send(new Messages.Empty(MessageIds.DEVICE_CAPABILITIES_RESPONSE));
+                        break;
+                    case MessageIds.DISCONNECT_REQUEST:
+                        send(new Messages.Empty(MessageIds.DISCONNECT_RESPONSE));
+                        return;
+                    case MessageIds.DISCONNECT_RESPONSE:
+                        return;
+                    case MessageIds.HELLO_REQUEST:
+                        throw new ProtocolException("a second hello");
+                    default:
+                        break;
+                }
+            }
+        }
+
+        private void send(Message message) throws IOException {
+            byte[] frame = PlainFrames.encode(message.id(), message.encode());
+            synchronized (writeLock) {
+                out.write(frame);
+                out.flush();
+            }
+        }
+
+        private Messages.DeviceInfoResponse deviceInfo() {
+            return Messages.DeviceInfoResponse.builder()
+                    .name(identity.name)
+                    .macAddress(identity.mac)
+                    .esphomeVersion(ESPHOME_VERSION)
+                    .model(details.model)
+                    .manufacturer(details.manufacturer)
+                    .friendlyName(details.friendlyName)
+                    .apiEncryptionSupported(false)
+                    .build();
+        }
+    }
+}
