@@ -1,6 +1,16 @@
         let autoRefreshPaused = false;
         let logsRefreshInterval;
         
+        // Icons come from the sprite at the top of index.html. They are drawn in the text colour.
+        function icon(name) {
+            return '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
+        }
+        
+        // A status value is always an icon and a word, so it never relies on colour alone.
+        function badge(ok, text) {
+            return '<span class="status ' + (ok ? 'good' : 'bad') + '">' + icon(ok ? 'check' : 'x') + text + '</span>';
+        }
+        
         function showActivity(text) {
             const bar = document.getElementById('top-status-bar');
             const spinner = document.getElementById('status-spinner');
@@ -102,16 +112,14 @@
                 .then(data => {
                     const switchPortEnabled = data.switchPortEnabled !== false;
                     
-                    document.getElementById('pairing-status').innerHTML = data.isPaired ? 
-                        '<span class="status good">✓ Paired</span>' : 
-                        '<span class="status bad">✗ Not paired</span>';
+                    document.getElementById('pairing-status').innerHTML =
+                        badge(data.isPaired, data.isPaired ? 'Paired' : 'Not paired');
                     if (!switchPortEnabled) {
                         document.getElementById('port-status').innerHTML =
                             '<span class="status">Not used (port switching is off)</span>';
                     } else {
-                        document.getElementById('port-status').innerHTML = data.adb5555Available ? 
-                            '<span class="status good">✓ Available</span>' : 
-                            '<span class="status bad">✗ Not available</span>';
+                        document.getElementById('port-status').innerHTML =
+                            badge(data.adb5555Available, data.adb5555Available ? 'Available' : 'Not available');
                     }
                     document.getElementById('last-status').textContent = lastStatusText(data);
                     document.getElementById('current-port').textContent = lastKnownPortText(data);
@@ -133,9 +141,8 @@
                     // permission, or before pairing, nothing about it is shown.
                     if (data.isPaired && data.secureSettingsGranted === false) {
                         document.getElementById('secure-settings-card').style.display = 'block';
-                        document.getElementById('wireless-debugging-status').innerHTML = data.wirelessDebuggingOn ?
-                            '<span class="status good">On</span>' :
-                            '<span class="status bad">Off</span>';
+                        document.getElementById('wireless-debugging-status').innerHTML =
+                            badge(!!data.wirelessDebuggingOn, data.wirelessDebuggingOn ? 'On' : 'Off');
                     } else {
                         document.getElementById('secure-settings-card').style.display = 'none';
                     }
@@ -147,7 +154,7 @@
                     }
                     
                     document.getElementById('switch-port-status').innerHTML = switchPortEnabled ?
-                        '<span class="status good">On</span>' :
+                        '<span class="status good">' + icon('check') + 'On</span>' :
                         '<span class="status">Off</span>';
                     document.getElementById('switch-port-off-btn').style.display = switchPortEnabled ? 'inline-block' : 'none';
                     document.getElementById('switch-port-on-btn').style.display = switchPortEnabled ? 'none' : 'inline-block';
@@ -286,20 +293,25 @@
                 });
         }
         
-        function copyLogs() {
+        // The button keeps its icon; only the text in .label changes for two seconds.
+        function flashCopied(btn) {
+            const label = btn.querySelector('.label');
+            const originalText = label.textContent;
+            label.textContent = 'Copied';
+            setTimeout(() => { label.textContent = originalText; }, 2000);
+        }
+        
+        function copyLogs(btn) {
             const logs = document.getElementById('logs-container').textContent;
             
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(logs).then(() => {
-                    const btn = event.target;
-                    const originalText = btn.textContent;
-                    btn.textContent = '✓ Copied!';
-                    setTimeout(() => { btn.textContent = originalText; }, 2000);
+                    flashCopied(btn);
                 }).catch(e => {
-                    copyLogsViaTextarea(logs, event.target);
+                    copyLogsViaTextarea(logs, btn);
                 });
             } else {
-                copyLogsViaTextarea(logs, event.target);
+                copyLogsViaTextarea(logs, btn);
             }
         }
         
@@ -310,10 +322,7 @@
             textarea.select();
             document.execCommand('copy');
             document.body.removeChild(textarea);
-            
-            const originalText = btn.textContent;
-            btn.textContent = '✓ Copied!';
-            setTimeout(() => { btn.textContent = originalText; }, 2000);
+            flashCopied(btn);
         }
         
         function resetPairing() {
@@ -459,7 +468,8 @@
         refreshLogs();
         
         // Buttons name their action in data-action (and an optional data-arg) because the
-        // Content-Security-Policy does not allow inline onclick handlers.
+        // Content-Security-Policy does not allow inline onclick handlers. The clicked button is
+        // passed as the second argument.
         const ACTIONS = {
             refreshStatus: () => refreshStatus(),
             logout: () => logout(),
@@ -472,7 +482,7 @@
             switchPort: () => switchPort(),
             toggleWebServer: arg => toggleWebServer(arg === 'true'),
             runTest: () => runTest(),
-            copyLogs: () => copyLogs(),
+            copyLogs: (arg, button) => copyLogs(button),
             findPort: () => findPort()
         };
         
@@ -480,7 +490,7 @@
             const button = event.target.closest('[data-action]');
             const action = button && ACTIONS[button.dataset.action];
             if (action) {
-                action(button.dataset.arg);
+                action(button.dataset.arg, button);
             }
         });
         
