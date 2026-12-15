@@ -98,6 +98,7 @@ jobs:
         run: >-
           ./gradlew --stacktrace :app:testDebugUnitTest
           --tests 'com.tpn.adbautoenable.esphome.EsphomeInteropTest'
+          --tests 'com.tpn.adbautoenable.esphome.EsphomeInteropNoiseTest'
           -PCI_VERSION_NAME="0.0.0-ci-${GITHUB_SHA::7}"
 
       # A skipped test counts as a failure here, and so does a wrong number of tests.
@@ -107,16 +108,21 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
 
-          EXPECTED = 3
-          path = "app/build/test-results/testDebugUnitTest/TEST-com.tpn.adbautoenable.esphome.EsphomeInteropTest.xml"
-          root = ET.parse(path).getroot()
-          tests = int(root.get("tests", "0"))
-          skipped = int(root.get("skipped", "0"))
-          failures = int(root.get("failures", "0"))
-          errors = int(root.get("errors", "0"))
-          print(f"tests={tests} skipped={skipped} failures={failures} errors={errors}")
-          if tests != EXPECTED or skipped or failures or errors:
-              sys.exit(f"expected {EXPECTED} interop tests, all run and passing")
+          CHECKS = [("EsphomeInteropTest", 3), ("EsphomeInteropNoiseTest", 4)]
+          bad = False
+          for name, expected in CHECKS:
+              path = f"app/build/test-results/testDebugUnitTest/TEST-com.tpn.adbautoenable.esphome.{name}.xml"
+              root = ET.parse(path).getroot()
+              tests = int(root.get("tests", "0"))
+              skipped = int(root.get("skipped", "0"))
+              failures = int(root.get("failures", "0"))
+              errors = int(root.get("errors", "0"))
+              print(f"{name}: tests={tests} skipped={skipped} failures={failures} errors={errors}")
+              if tests != expected or skipped or failures or errors:
+                  print(f"expected {expected} {name} tests, all run and passing", file=sys.stderr)
+                  bad = True
+          if bad:
+              sys.exit(1)
           PY
 
       - name: Upload interop results

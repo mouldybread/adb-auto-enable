@@ -1,7 +1,13 @@
 """Connects the real aioesphomeapi client to the ESPHome server under test.
 
-Usage: esphome_client.py HOST PORT MODE, where MODE is info, entities or controls.
+Usage: esphome_client.py HOST PORT MODE [BASE64_KEY], where MODE is info, entities or controls.
 Prints one JSON object. A failure shows up as a traceback and a non-zero exit status.
+
+With a BASE64_KEY the client talks encrypted (Noise, as Home Assistant does); without one it
+talks plaintext. Two failures are an expected result in the tests and are printed instead of
+raised: {"error": "InvalidEncryptionKeyAPIError"} when the key is wrong, and
+{"error": "RequiresEncryptionAPIError"} when the device wants encryption and no key was given.
+Every other failure is a traceback.
 
 MODE info: connects and reads the device info.
 MODE entities: also lists the entities, subscribes to the states and waits two seconds for
@@ -13,7 +19,7 @@ switch_port, find_port and request_permission. It waits for the states that come
 prints them as states_after. run_setup is not pressed.
 
 Written for aioesphomeapi 46.34.0, the version the CI job pins:
-  APIClient(address, port, password=None, *, client_info=...)
+  APIClient(address, port, password=None, *, client_info=..., noise_psk=None)
   await connect(on_stop=None, login=False, log_errors=True)
 """
 import asyncio
@@ -43,9 +49,15 @@ def describe(entity):
     return info
 
 
-async def run(host, port, mode):
-    client = aioesphomeapi.APIClient(host, port, None, client_info="adb-auto-enable-interop")
-    await client.connect(login=False)
+async def run(host, port, mode, key):
+    client = aioesphomeapi.APIClient(
+        host, port, None, client_info="adb-auto-enable-interop", noise_psk=key)
+    try:
+        await client.connect(login=False)
+    except aioesphomeapi.InvalidEncryptionKeyAPIError:
+        return {"error": "InvalidEncryptionKeyAPIError"}
+    except aioesphomeapi.RequiresEncryptionAPIError:
+        return {"error": "RequiresEncryptionAPIError"}
     try:
         info = await client.device_info()
         result = {
@@ -56,6 +68,7 @@ async def run(host, port, mode):
             "manufacturer": info.manufacturer,
             "friendly_name": info.friendly_name,
             "api_encryption_supported": bool(info.api_encryption_supported),
+            "encrypted": key is not None,
         }
         version = client.api_version
         if version is not None:
@@ -110,7 +123,8 @@ def main():
     host = sys.argv[1]
     port = int(sys.argv[2])
     mode = sys.argv[3]
-    result = asyncio.run(asyncio.wait_for(run(host, port, mode), timeout=30))
+    key = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else None
+    result = asyncio.run(asyncio.wait_for(run(host, port, mode, key), timeout=30))
     print(json.dumps(result))
 
 
