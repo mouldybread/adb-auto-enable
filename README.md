@@ -7,7 +7,10 @@
 [![GitHub issues](https://img.shields.io/github/issues/mouldybread/adb-auto-enable?style=for-the-badge)](https://github.com/mouldybread/adb-auto-enable/issues)
 
 
- <img src="logo_small.png" alt="" height="160" align="middle"> 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo_small_dark.svg">
+  <img src="logo_small.svg" alt="adb-auto-enable logo" height="160">
+</picture>
  
 # adb-auto-enable
 
