@@ -2,9 +2,12 @@
 
 Usage: esphome_client.py HOST PORT MODE, where MODE is info or entities.
 Prints one JSON object. A failure shows up as a traceback and a non-zero exit status.
+
+Written for aioesphomeapi 46.34.0, the version the CI job pins:
+  APIClient(address, port, password=None, *, client_info=...)
+  await connect(on_stop=None, login=False, log_errors=True)
 """
 import asyncio
-import inspect
 import json
 import sys
 
@@ -12,16 +15,8 @@ import aioesphomeapi
 
 
 async def run(host, port, mode):
-    init_params = inspect.signature(aioesphomeapi.APIClient.__init__).parameters
-    kwargs = {"client_info": "adb-auto-enable-interop"}
-    if "password" in init_params:
-        kwargs["password"] = None
-    client = aioesphomeapi.APIClient(host, port, **kwargs)
-
-    connect_kwargs = {}
-    if "login" in inspect.signature(client.connect).parameters:
-        connect_kwargs["login"] = False
-    await client.connect(**connect_kwargs)
+    client = aioesphomeapi.APIClient(host, port, None, client_info="adb-auto-enable-interop")
+    await client.connect(login=False)
     try:
         info = await client.device_info()
         result = {
@@ -33,7 +28,7 @@ async def run(host, port, mode):
             "friendly_name": info.friendly_name,
             "api_encryption_supported": bool(info.api_encryption_supported),
         }
-        version = getattr(client, "api_version", None)
+        version = client.api_version
         if version is not None:
             result["api_version"] = [version.major, version.minor]
         else:
