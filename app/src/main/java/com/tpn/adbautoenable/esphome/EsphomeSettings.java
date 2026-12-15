@@ -3,12 +3,13 @@ package com.tpn.adbautoenable.esphome;
 import android.content.SharedPreferences;
 
 /**
- * The on/off switch of the Home Assistant (ESPHome) feature, kept in the same device-protected
- * preferences as the other settings. It is off by default. Nothing reads it yet in CP0: no port
- * is opened and no thread is started.
+ * The settings of the Home Assistant (ESPHome) feature, kept in the same device-protected
+ * preferences as the other settings. Both are off by default: the feature itself, and the
+ * controls (the entities that change something on the device).
  */
 public final class EsphomeSettings {
     public static final String KEY_ENABLED = "esphome_enabled";
+    public static final String KEY_CONTROLS_ENABLED = "esphome_controls_enabled";
 
     /** The port the ESPHome server prefers. */
     public static final int PREFERRED_PORT = 6053;
@@ -21,14 +22,27 @@ public final class EsphomeSettings {
 
     /** False when the value is missing, or stored as anything but a boolean. */
     public static boolean isEnabled(SharedPreferences prefs) {
-        try {
-            return prefs.getBoolean(KEY_ENABLED, false);
-        } catch (ClassCastException e) {
-            return false;
-        }
+        return readFlag(prefs, KEY_ENABLED);
     }
 
     public static void setEnabled(SharedPreferences prefs, boolean enabled) {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply();
+    }
+
+    /** False when the value is missing, or stored as anything but a boolean. */
+    public static boolean isControlsEnabled(SharedPreferences prefs) {
+        return readFlag(prefs, KEY_CONTROLS_ENABLED);
+    }
+
+    public static void setControlsEnabled(SharedPreferences prefs, boolean enabled) {
+        prefs.edit().putBoolean(KEY_CONTROLS_ENABLED, enabled).apply();
+    }
+
+    private static boolean readFlag(SharedPreferences prefs, String key) {
+        try {
+            return prefs.getBoolean(key, false);
+        } catch (ClassCastException e) {
+            return false;
+        }
     }
 }

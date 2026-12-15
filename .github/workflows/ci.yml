@@ -107,7 +107,7 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
 
-          EXPECTED = 2
+          EXPECTED = 3
           path = "app/build/test-results/testDebugUnitTest/TEST-com.tpn.adbautoenable.esphome.EsphomeInteropTest.xml"
           root = ET.parse(path).getroot()
           tests = int(root.get("tests", "0"))

@@ -1,6 +1,6 @@
 # ESPHome integration: design note
 
-Status: CP0. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it.
+Status: CP4. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)'.
 
 ## Goal
 
@@ -15,7 +15,7 @@ The app speaks the ESPHome native API and advertises itself over mDNS, so Home A
 - Release builds accept encrypted connections only. Plaintext is for debug builds and the CI client. A debug build is told by `ApplicationInfo.FLAG_DEBUGGABLE` at run time, so `buildFeatures.buildConfig` stays off. `app/build.gradle.kts` has no `buildFeatures` block, and the debug build type only sets `applicationIdSuffix`.
 - The feature is off by default (`esphome_enabled`). Turning it off closes the port and removes the mDNS record.
 - Counts start when the feature is first turned on (decided). The recorder runs only while `esphome_enabled` is true, so with the feature off the boot path writes nothing new.
-- Controls: the Run setup now button needs no opt-in. It is listed whenever the feature is on. The other controls (toggles, numbers, buttons that change settings) are listed only while `esphome_controls_enabled` is true. Its default is off; this default is recommended and still to be confirmed.
+- Controls: the Run setup now button needs no opt-in. It is listed whenever the feature is on. The other controls (the switch, the number and three buttons that change settings or start work) are listed only while `esphome_controls_enabled` is true. Its default is off (built in CP4). A change of the setting closes the clients so that Home Assistant lists the entities again.
 - Not exposed on purpose: Reset pairing, the Web interface switch, the access code and key regeneration, and a raw wireless-debugging on/off switch. A 'Keep ADB enabled' setting and pairing from Home Assistant are follow-ups, not part of this work.
 - Secrets never go to logs, status answers or error messages. A client list is never copied with a method that reads the size and then the elements; use `new ArrayList<>(collection)` or hold the lock.
 
@@ -89,21 +89,47 @@ Keys are the FNV-1 hash of a fixed object id. 'Unavailable' means the value is s
 | `last_recovery` | Last recovery | text sensor, diagnostic | `reconcile_last_outcome` | always |
 | `android_version` | Android version | text sensor, diagnostic | `Build.VERSION` | always |
 | `run_setup` | Run setup now | button | same code as `POST /api/test` | always, no opt-in |
-| `switch_port` | Switch port now | button | same code as `POST /api/switch` | controls on |
-| `find_port` | Find port now | button | same code as `POST /api/findport`; unavailable while port switching is on | controls on |
-| `request_permission` | Request Secure Settings permission | button | same code as `POST /api/permission`; result in `last_boot_result` is not touched | controls on |
-| `port_switching` | Port switching | switch, config, disabled by default in Home Assistant | same code as `POST /api/switchport` | controls on |
-| `target_port` | Target port | number 1 to 65535, config, disabled by default in Home Assistant | same code as `POST /api/port` | controls on |
+| `switch_port` | Switch port now | button | `AdbControls.startPortSwitch`, as `POST /api/switch`; refused while port switching is off or another port configuration runs | controls on |
+| `find_port` | Find port now | button | `AdbControls.startFindPort`, as `POST /api/findport`; refused while port switching is on, within 5 s of the last find, or while a port configuration runs | controls on |
+| `request_permission` | Request Secure Settings permission | button | `AdbControls.requestSecureSettingsPermission`, as `POST /api/permission`, on a worker thread; refused while a port configuration runs or another request is running; `last_boot_result` is not touched | controls on |
+| `port_switching` | Port switching | switch, config, disabled by default in Home Assistant | `AdbControls`, as `POST /api/switchport` | controls on |
+| `target_port` | Target port | number 1 to 65535, config, disabled by default in Home Assistant | `AdbControls`, as `POST /api/port` | controls on |
 
 A time as ISO text is used because a float sensor holds epoch seconds with about two minutes of precision. Whether a timestamp-class sensor reads better in Home Assistant is an open question.
 
 The port, name and MAC are not entities: the client already has them. Final names are settled in CP3.
 
+## Controls (built in CP4)
+
+The message ids are those of the android-stream-viewer note, which read them from `api.proto` at the 2026.11.3 tag: list switch 17, switch state 26, switch command 33, list number 49, number state 50, number command 51, button command 62. A switch state has `missing_state` at field 4 and a number state at field 3. The number is listed in box mode, not as a slider.
+
+- **Setting.** `esphome_controls_enabled`, in the same device-protected preferences as `esphome_enabled`. Off by default. A missing value, or a value stored as anything but a boolean, counts as off. The state source (`AdbStateSource.controlsEnabled`) is asked every time, so a command sees a change of the setting at once.
+- **The list.** The 16 entities of CP3 are always listed. The five controls follow them while the setting is on, in this order: Switch port now, Find port now, Request Secure Settings permission, Port switching, Target port. That is 21 entities. A source written before the controls existed lists none (the interface methods have defaults).
+- **Commands that are ignored.** A command that carries a device id (this device has none), names a key that is not an entity of the right kind (a switch command for a number, a button command for a switch, an unknown key), or names a control while the setting is off. A refused command gets no answer, as in Stream Viewer, and is logged without values.
+- **Commands that close the connection.** A switch, number or button command that cannot be decoded: cut short, wrong wire type, or a string where a number belongs. This also follows Stream Viewer.
+- **Target port.** Accepted only when it is a whole number from 1 to 65535 (`TargetPortRule.fromNumber`; the same range as `POST /api/port`). A fraction, NaN, infinity, zero, a negative number and a number over 65535 are refused and nothing is saved. A float holds every port exactly, so no valid port is lost.
+- **Buttons.** Each button has its own limiter: a press that goes through blocks the same button for 30 seconds (`BUTTON_INTERVAL_MS`). That is stricter than the 5 seconds of the find-port route, and it is checked before `AdbControls` is asked. Every action returns at once: a port switch runs on a thread of its own in `AdbControls`, Find port only starts the service (a service start is one of the reconcile triggers), and the permission request, which waits for the device, runs on a worker.
+- **One implementation for the web page and Home Assistant.** `AdbControls` holds the code that was in `WebServer`, and there is one instance for the process. So `PortConfigGuard` (boot setup against a manual switch), the one permission request at a time and the find-port interval hold for both entry points together. `PortConfigGuard.isHeld` lets Find port and the permission request ask whether a configuration is running without taking the guard; they are refused while one is. The web routes are not changed by that.
+- **A change of the setting.** The state thread (once a second) compares the setting with the value it saw last. When it changed it closes every client, and Home Assistant connects again and lists the new set. The protocol has no message for a changed entity list, and closing is how Stream Viewer does it too. Nothing is closed while the setting stays the same.
+- **States.** The switch and the number have a state, read from `AdbControls` (`port_switching` is true when the preference is missing, as in the app). It is pushed once at the subscribe, and a change is pushed at the next tick, at most a second later. A value that cannot be read is sent as missing.
+
+### Where this differs from Stream Viewer
+
+- Stream Viewer pushes the state right after a command from that client. Here the next tick pushes it, up to a second later.
+- Stream Viewer ignores a command from a client that has not listed the entities. Here a client that has said hello can send a command; the CP3 Run setup now button already worked this way.
+- Stream Viewer compares a SHA-256 digest of the list a client was given with the list the app would give now. Here only the controls setting changes the list, so only the setting is compared.
+
+### Not verified
+
+- That Home Assistant connects again at once, keeps the entities it has, and shows the two config entities as disabled when the server closes the connection after a change of the setting (CP9, with a real Home Assistant).
+- The attribute names used by the interop client (`switch_command`, `number_command`, and `min_value`, `max_value` and `step` of the number) were written from memory of aioesphomeapi 46.34.0; the `esphome-interop` job is the first run.
+- Nothing for CP4 was built or run on a device at the time of writing; the setting has no control on the web page until CP8.
+
 ## CI
 
 - `smoke-test.yml` and `reconcile-test.yml` now run their pull request trigger only for pull requests into `main` (pushes to `main` and manual runs are unchanged). Pull requests into `feature/esphome-integration` run `ci.yml` (build, unit tests, lint) and skip the emulator tests, which take 30 minutes or more each. The emulator tests run on the final pull request (#82) into `main`.
 - Whether branch protection on `main` or on the integration branch requires the two emulator checks cannot be read without admin rights. If it does, the CP0 pull request shows the check as missing and the protection needs the check removed for this branch.
-- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2.
+- The `esphome-interop` job (a pinned `aioesphomeapi` client against the JVM server) is added in CP2. It expects 3 tests since CP4: the device info, the entities with the Run setup now button, and the controls with every command.
 
 ## Not supported
 
