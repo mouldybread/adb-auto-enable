@@ -39,6 +39,7 @@ public class AdbConfigService extends Service {
 
     private WebServer webServer;
     private volatile boolean isConfiguring = false;
+    private ReconcileExecutor reconcileExecutor;
     // What the last configureAdb() decided about the secure-settings permission; null before the first.
     private volatile SecureSettingsPolicy.Action lastSecureSettingsAction = null;
 
@@ -153,6 +154,12 @@ public class AdbConfigService extends Service {
             // Fix: Ensure wireless debugging is enabled on EVERY service start, not just boot events.
             enableWirelessDebuggingImmediately();
 
+            // Network reconcile: only active while port switching is off (it removes itself when it is on)
+            if (reconcileExecutor == null) {
+                reconcileExecutor = new ReconcileExecutor(this, getPrefs(), () -> isConfiguring);
+            }
+            reconcileExecutor.sync();
+
             // Only run boot configuration if this is a boot event
             if (isBootConfigMode) {
                 if (isConfiguring) {
@@ -242,6 +249,10 @@ public class AdbConfigService extends Service {
 
     @Override
     public void onDestroy() {
+        if (reconcileExecutor != null) {
+            reconcileExecutor.stop();
+            reconcileExecutor = null;
+        }
         super.onDestroy();
         Log.i(TAG, "AdbConfigService onDestroy() called");
 
