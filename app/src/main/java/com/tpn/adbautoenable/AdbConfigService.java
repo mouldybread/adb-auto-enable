@@ -154,13 +154,13 @@ public class AdbConfigService extends Service {
             // Fix: Ensure wireless debugging is enabled on EVERY service start, not just boot events.
             enableWirelessDebuggingImmediately();
 
-            // Only run boot configuration if this is a boot event
             // Network reconcile: only active while port switching is off (it removes itself when it is on)
             if (reconcileExecutor == null) {
                 reconcileExecutor = new ReconcileExecutor(this, getPrefs(), () -> isConfiguring);
             }
             reconcileExecutor.sync();
 
+            // Only run boot configuration if this is a boot event
             if (isBootConfigMode) {
                 if (isConfiguring) {
                     Log.w(TAG, "Configuration already in progress, ignoring duplicate request");
