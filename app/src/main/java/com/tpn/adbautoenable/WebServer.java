@@ -1,10 +1,8 @@
 package com.tpn.adbautoenable;
 
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
@@ -23,7 +21,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WebServer extends NanoHTTPD {
     private static final String TAG = "ADBAutoEnable";
@@ -32,7 +29,6 @@ public class WebServer extends NanoHTTPD {
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
     private static final String KEY_LAST_PORT = "last_port";
     private static final String WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS";
-    private static final long TARGET_PORT_VERIFY_TIMEOUT_MS = 15000;
 
     private static final String COOKIE_NAME = "adb_session";
     private static final long SESSION_MAX_AGE_SECONDS = 365L * 24 * 60 * 60;
@@ -50,9 +46,7 @@ public class WebServer extends NanoHTTPD {
     private final AdbHelper adbHelper;
     private final AccessControl access;
     private final Object pairLock = new Object();
-    private final AtomicBoolean permissionRequestRunning = new AtomicBoolean(false);
     private long lastPairAttemptMs;
-    private long lastFindPortMs;
 
     public WebServer(Context context, int port) {
         super(port);
@@ -354,7 +348,7 @@ public class WebServer extends NanoHTTPD {
             }
 
             boolean enable = Boolean.parseBoolean(enabledStr);
-            getPrefs().edit().putBoolean(KEY_SWITCH_PORT_ENABLED, enable).apply();
+            AdbControls.get(context).setPortSwitchEnabled(enable);
             Log.i(TAG, "Web API: Port switching set to " + enable);
 
             return jsonResponse(Response.Status.OK,
@@ -367,28 +361,25 @@ public class WebServer extends NanoHTTPD {
 
     /**
      * Looks for the wireless debugging port again. A service start is one of the reconcile
-     * triggers, so starting the service is all that is needed. Port switching off only.
+     * triggers, so starting the service is all that is needed. Port switching off only. The work
+     * is in AdbControls, which the Home Assistant button uses too.
      */
     private Response handleFindPort() {
-        if (isPortSwitchEnabled()) {
-            return jsonResponse(Response.Status.OK,
-                    ApiJson.failure("Find port is only available when port switching is off."));
-        }
-        synchronized (pairLock) {
-            long now = SystemClock.elapsedRealtime();
-            if (lastFindPortMs != 0 && now - lastFindPortMs < 5000) {
-                Response response = jsonResponse(TOO_MANY_REQUESTS,
-                        ApiJson.error("Wait a few seconds before trying again."));
-                response.addHeader("Retry-After", "5");
-                return response;
-            }
-            lastFindPortMs = now;
-        }
         try {
-            Log.i(TAG, "Web API: Find port requested");
-            context.startForegroundService(new Intent(context, AdbConfigService.class));
-            return jsonResponse(Response.Status.OK, ApiJson.success(
-                    "Looking for the wireless debugging port. Check the status in a few seconds."));
+            switch (AdbControls.get(context).startFindPort()) {
+                case PORT_SWITCHING_ON:
+                    return jsonResponse(Response.Status.OK,
+                            ApiJson.failure("Find port is only available when port switching is off."));
+                case TOO_SOON: {
+                    Response response = jsonResponse(TOO_MANY_REQUESTS,
+                            ApiJson.error("Wait a few seconds before trying again."));
+                    response.addHeader("Retry-After", "5");
+                    return response;
+                }
+                default:
+                    return jsonResponse(Response.Status.OK, ApiJson.success(
+                            "Looking for the wireless debugging port. Check the status in a few seconds."));
+            }
         } catch (RuntimeException e) {
             return internalError("Find port error", e);
         }
@@ -512,47 +503,23 @@ public class WebServer extends NanoHTTPD {
      * Asks the device for WRITE_SECURE_SETTINGS again, the same way the pairing step does, and
      * reports what happened. The request runs while the caller waits, so the answer is the
      * result and not "started". A device that refuses the grant is an expected outcome, so it is
-     * a normal answer, not an HTTP error.
+     * a normal answer, not an HTTP error. The work is in AdbControls, which the Home Assistant
+     * button uses too, so only one request runs at a time whoever asked.
      */
     private Response handleRetrySecureSettingsPermission() {
-        if (!permissionRequestRunning.compareAndSet(false, true)) {
-            return jsonResponse(Response.Status.OK,
-                    ApiJson.failure("A permission request is already running. Try again when it finishes."));
-        }
         try {
-            Log.i(TAG, "Web API: Retrying WRITE_SECURE_SETTINGS permission request");
-            SecureSettingsGrant.Outcome outcome;
-            if (hasSecureSettingsPermission()) {
-                outcome = SecureSettingsGrant.Outcome.GRANTED;
-            } else {
-                boolean paired = getPrefs().getBoolean("is_paired", false);
-                boolean portFound = false;
-                if (paired) {
-                    AdbEndpoint endpoint = discoverEndpoint();
-                    portFound = endpoint != null;
-                    if (portFound) {
-                        for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
-                            Log.i(TAG, "Web API: Requesting permission via " + host + " on " + endpoint);
-                            if (adbHelper.selfGrantPermission(host, endpoint.port,
-                                    context.getPackageName(), WRITE_SECURE_SETTINGS)) {
-                                break;
-                            }
-                        }
-                    }
-                }
-                // What counts is whether the app holds the permission now, not what the command said.
-                outcome = SecureSettingsGrant.outcomeOf(paired, portFound, hasSecureSettingsPermission());
+            AdbControls.PermissionAttempt attempt =
+                    AdbControls.get(context).requestSecureSettingsPermission();
+            if (attempt.busy) {
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.failure("A permission request is already running. Try again when it finishes."));
             }
-
-            Log.i(TAG, "Web API: Permission request result: " + outcome);
-            String message = SecureSettingsGrant.message(outcome);
-            return jsonResponse(Response.Status.OK, SecureSettingsGrant.succeeded(outcome)
+            String message = SecureSettingsGrant.message(attempt.outcome);
+            return jsonResponse(Response.Status.OK, SecureSettingsGrant.succeeded(attempt.outcome)
                     ? ApiJson.success(message)
                     : ApiJson.failure(message));
         } catch (Exception e) {
             return internalError("Permission request error", e);
-        } finally {
-            permissionRequestRunning.set(false);
         }
     }
 
@@ -596,12 +563,9 @@ public class WebServer extends NanoHTTPD {
             }
 
             int port = Integer.parseInt(portStr);
-            if (port < 1 || port > 65535) {
+            if (!AdbControls.get(context).setTargetPort(port)) {
                 return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error("Invalid port range (1-65535)"));
             }
-
-            SharedPreferences prefs = getPrefs();
-            prefs.edit().putInt(KEY_TARGET_PORT, port).apply();
             Log.i(TAG, "Web API: Target port updated to " + port);
 
             return jsonResponse(Response.Status.OK,
@@ -711,88 +675,28 @@ public class WebServer extends NanoHTTPD {
                 ApiJson.success("Boot test started. Check logs below for progress."));
     }
 
+    /**
+     * Starts a manual port switch. The work, the guard against a second configuration and the
+     * thread are in AdbControls, which the Home Assistant button uses too.
+     */
     private Response handleSwitch() {
-        if (!isPortSwitchEnabled()) {
-            Log.i(TAG, "Web API: Port switch requested but port switching is turned off");
-            return jsonResponse(Response.Status.OK,
-                    ApiJson.failure("Port switching is turned off in settings."));
-        }
-
-        // The boot flow and a manual switch must not run at the same time.
-        if (!PortConfigGuard.SHARED.tryStart(SystemClock.elapsedRealtime())) {
-            Log.i(TAG, "Web API: Port switch requested while another port configuration is running");
-            return jsonResponse(Response.Status.OK,
-                    ApiJson.failure("A port configuration is already running. Try again when it finishes."));
-        }
-
+        AdbControls.SwitchStart start;
         try {
-            new Thread(this::runSwitch).start();
+            start = AdbControls.get(context).startPortSwitch();
         } catch (RuntimeException e) {
-            PortConfigGuard.SHARED.finish();
             return internalError("Switch error", e);
         }
-
-        return jsonResponse(Response.Status.OK,
-                ApiJson.success("Port switch started. Check logs below for status."));
-    }
-
-    /** Runs on its own thread, holding PortConfigGuard.SHARED, which it releases at the end. */
-    private void runSwitch() {
-        SharedPreferences prefs = getPrefs();
-        try {
-            PortStateStore.set(prefs, PortState.DISCOVERING);
-            Log.i(TAG, "Web API: Discovering ADB port...");
-            AdbEndpoint endpoint = discoverEndpoint();
-
-            if (endpoint == null) {
-                Log.e(TAG, "Web API: Could not find ADB port");
-                PortStateStore.set(prefs, PortState.FAILED);
-                return;
-            }
-
-            int targetPort = getTargetPort();
-
-            Log.i(TAG, "Web API: Found ADB at " + endpoint + ", switching to target port " + targetPort + "...");
-            prefs.edit().putInt(KEY_LAST_PORT, endpoint.port).apply();
-            PortStateStore.set(prefs, PortState.DISCOVERED, endpoint.port);
-
-            // Loopback first, then the resolved LAN host and local Wi-Fi/Ethernet
-            // addresses (Fixes #8, Fixes #21).
-            boolean success = false;
-            for (String host : NetworkUtils.getAdbCandidateHosts(context, endpoint.host)) {
-                Log.i(TAG, "Web API: Switching via " + host + "...");
-                success = adbHelper.switchToPort(host, endpoint.port, targetPort);
-                if (success) break;
-            }
-
-            if (success && waitForTargetPort(endpoint.host, targetPort)) {
-                Log.i(TAG, "Web API: Successfully switched to port " + targetPort);
-                PortStateStore.set(prefs, PortState.SWITCHED, targetPort);
-            } else {
-                Log.e(TAG, "Web API: Failed to switch to port " + targetPort
-                        + (success ? " (the port did not come up)" : ""));
-                PortStateStore.set(prefs, PortState.FAILED);
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Web API: Switch error", e);
-            PortStateStore.set(prefs, PortState.FAILED);
-        } finally {
-            PortConfigGuard.SHARED.finish();
+        switch (start) {
+            case PORT_SWITCHING_OFF:
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.failure("Port switching is turned off in settings."));
+            case BUSY:
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.failure("A port configuration is already running. Try again when it finishes."));
+            default:
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.success("Port switch started. Check logs below for status."));
         }
-    }
-
-    /** Polls the target port on the candidate hosts until one answers or the deadline passes. */
-    private boolean waitForTargetPort(String resolvedHost, int targetPort) throws InterruptedException {
-        List<String> hosts = NetworkUtils.getAdbCandidateHosts(context, resolvedHost);
-        long deadline = SystemClock.elapsedRealtime() + TARGET_PORT_VERIFY_TIMEOUT_MS;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            for (String host : hosts) {
-                if (checkSocket(host, targetPort)) return true;
-            }
-            Thread.sleep(500);
-        }
-        return false;
     }
 
     private int getTargetPort() {
@@ -804,12 +708,7 @@ public class WebServer extends NanoHTTPD {
     }
 
     private AdbEndpoint discoverEndpoint() {
-        AdbEndpoint endpoint = AdbDiscovery.discover(context);
-        if (endpoint != null) return endpoint;
-        Log.i(TAG, "mDNS discovery found nothing, falling back to port scan");
-        int cachedPort = getPrefs().getInt(KEY_LAST_PORT, -1);
-        return AdbPortScanner.find(context, cachedPort,
-                candidate -> adbHelper.connect(candidate.host, candidate.port));
+        return AdbControls.get(context).discoverEndpoint();
     }
 
     private String getDeviceIP() {
