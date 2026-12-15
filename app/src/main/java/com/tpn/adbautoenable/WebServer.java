@@ -95,9 +95,7 @@ public class WebServer extends NanoHTTPD {
     }
 
     private List<String> allowedHostnames() {
-        List<String> names = new ArrayList<>(Arrays.asList("127.0.0.1", "localhost", "[::1]"));
-        names.add(getDeviceIP());
-        return names;
+        return AllowedHostnames.build(getDeviceIP(), NetworkAddresses.snapshot(context).all());
     }
 
     private Response rejected(Response.IStatus status, String message) {
