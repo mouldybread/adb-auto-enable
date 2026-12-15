@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -63,6 +64,12 @@ public class MainActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(40, 40, 40, 40);
+
+        // App logo above the address of the web interface
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_logo);
+        logo.setContentDescription("ADB Auto-Enable logo");
+        logo.setPadding(0, 0, 0, 20);
 
         // The title bar already shows the app name, so the first line is the address of the web interface
         TextView urlText = new TextView(this);
@@ -141,6 +148,7 @@ public class MainActivity extends Activity {
         // Lets a remote's D-pad move focus here, so the screen scrolls down to the end of the text
         instructionText.setFocusable(true);
 
+        layout.addView(logo);
         layout.addView(urlText);
         layout.addView(codeRow);
         layout.addView(webServerSwitch);
