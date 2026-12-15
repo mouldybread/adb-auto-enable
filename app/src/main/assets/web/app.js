@@ -458,6 +458,32 @@
         refreshStatus();
         refreshLogs();
         
+        // Buttons name their action in data-action (and an optional data-arg) because the
+        // Content-Security-Policy does not allow inline onclick handlers.
+        const ACTIONS = {
+            refreshStatus: () => refreshStatus(),
+            logout: () => logout(),
+            pairDevice: () => pairDevice(),
+            resetPairing: () => resetPairing(),
+            retrySecureSettingsPermission: () => retrySecureSettingsPermission(),
+            saveTargetPort: () => saveTargetPort(),
+            saveAndSwitchPort: () => saveAndSwitchPort(),
+            toggleSwitchPort: arg => toggleSwitchPort(arg === 'true'),
+            switchPort: () => switchPort(),
+            toggleWebServer: arg => toggleWebServer(arg === 'true'),
+            runTest: () => runTest(),
+            copyLogs: () => copyLogs(),
+            findPort: () => findPort()
+        };
+        
+        document.addEventListener('click', function (event) {
+            const button = event.target.closest('[data-action]');
+            const action = button && ACTIONS[button.dataset.action];
+            if (action) {
+                action(button.dataset.arg);
+            }
+        });
+        
         setInterval(refreshStatus, 5000);
         startLogsAutoRefresh();
     

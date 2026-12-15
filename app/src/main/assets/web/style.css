@@ -125,4 +125,5 @@
         #logs-container { background: var(--logs-bg); color: var(--logs-text); font-family: 'Courier New', monospace; font-size: 12px; padding: 15px; border-radius: 4px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
         .logs-controls { margin-bottom: 10px; }
         .paused { background: var(--btn-warning); color: var(--btn-text); padding: 5px 10px; border-radius: 3px; font-size: 12px; margin-left: 10px; }
-    
+
+html .hidden { display: none; }

@@ -39,7 +39,7 @@ public class WebServer extends NanoHTTPD {
     private static final long PAIR_COOLDOWN_MS = 3000;
 
     private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; "
-            + "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            + "script-src 'self'; style-src 'self'; "
             + "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
             + "base-uri 'none'; form-action 'self'; object-src 'none'";
 
@@ -141,6 +141,8 @@ public class WebServer extends NanoHTTPD {
             return serveAsset("web/style.css", "text/css; charset=utf-8");
         } else if (uri.equals("/login.js")) {
             return serveAsset("web/login.js", "application/javascript; charset=utf-8");
+        } else if (uri.equals("/theme.js")) {
+            return serveAsset("web/theme.js", "application/javascript; charset=utf-8");
         } else if (uri.equals("/session.js")) {
             return serveAsset("web/session.js", "application/javascript; charset=utf-8");
         }
