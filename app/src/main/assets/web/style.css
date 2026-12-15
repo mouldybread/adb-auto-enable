@@ -100,7 +100,7 @@ button.theme-toggle { background: var(--toggle-bg); color: var(--toggle-text); m
 button.theme-toggle .icon { margin-right: 0.4em; }
 button.help-btn { width: 28px; height: 28px; padding: 0; margin: 0 0 0 10px; border-radius: 50%; font-size: 14px; font-weight: bold; line-height: 1; vertical-align: middle; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
 button.help-btn[aria-expanded="true"] { background: var(--btn-primary); color: var(--btn-text); border-color: var(--btn-primary); }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, #logs-container:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 input { padding: 10px; font-size: 14px; background: var(--input-bg); color: var(--input-text); border: 1px solid var(--input-border); border-radius: 4px; width: 200px; margin: 5px; }
 input::placeholder { color: var(--placeholder); opacity: 1; }
 .form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -125,9 +125,13 @@ code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-fa
 .status-label { font-weight: bold; color: var(--subheading); min-width: 130px; }
 .status-value { flex: 1; text-align: right; overflow-wrap: anywhere; }
 .status-row button { margin: 0; flex-shrink: 0; }
-#logs-container { background: var(--logs-bg); color: var(--logs-text); font-family: 'Courier New', monospace; font-size: 12px; padding: 15px; border-radius: 4px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
-.logs-controls { margin-bottom: 10px; }
-.paused { background: var(--btn-warning); color: var(--btn-text); padding: 5px 10px; border-radius: 3px; font-size: 12px; margin-left: 10px; }
+.logs-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.logs-controls button { flex: 1 1 140px; margin: 0; display: inline-flex; align-items: center; justify-content: center; }
+#logs-container { background: var(--logs-bg); color: var(--logs-text); font-family: 'Courier New', monospace; font-size: 12px; padding: 15px; border: 2px solid var(--input-border); border-radius: 4px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
+#logs-container.paused { border-color: var(--btn-warning); }
+@media (max-width: 768px) {
+    .logs-controls button { flex: 1 1 100%; }
+}
 @media (max-width: 640px) {
     body { margin: 10px auto; padding: 10px; }
     h1 { font-size: 22px; }

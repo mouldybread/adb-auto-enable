@@ -29,6 +29,10 @@
         <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></symbol>
         <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
         <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></symbol>
     </svg>
 
     <div id="top-status-bar" class="status-bar success">
@@ -156,13 +160,15 @@
         </div>
     </div>
     
-    <div class="card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Live Logs</h2>
+    <div class="card" id="logs-card">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Device Logs</h2>
         <div class="logs-controls">
-            <button data-action="copyLogs" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span class="label">Copy to Clipboard</span></button>
-            <span id="paused-indicator" class="paused hidden">Auto-refresh paused</span>
+            <button type="button" id="logs-toggle-button" class="secondary" data-action="toggleLogs" aria-expanded="false" aria-controls="logs-container"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span class="label">View Logs</span></button>
+            <button type="button" id="logs-pause-button" class="secondary" data-action="pauseLogs"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span class="label">Pause Updates</span></button>
+            <button type="button" class="secondary" data-action="copyLogs"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span class="label">Copy Logs</span></button>
+            <button type="button" class="secondary" data-action="downloadLogs"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="label">Download</span></button>
         </div>
-        <div id="logs-container">Loading logs...</div>
+        <div id="logs-container" class="hidden" tabindex="0" role="log" aria-label="Device logs">Loading logs...</div>
     </div>
     
     <script src="/session.js"></script>

@@ -1,5 +1,10 @@
-        let autoRefreshPaused = false;
-        let logsRefreshInterval;
+        let logsVisible = false;
+        let logsPaused = false;
+        let logsText = null;
+        let logsTimer = null;
+        let logsFailures = 0;
+        let logsInFlight = false;
+        let logsScrollToEnd = true;
         
         // Icons come from the sprite at the top of index.html. They are drawn in the text colour.
         function icon(name) {
@@ -18,6 +23,11 @@
             button.dataset.arg = arg;
             button.className = kind;
             button.innerHTML = icon(iconName) + text;
+        }
+        
+        // A button with an icon and a label in its own span, used by the log buttons.
+        function setLabelButton(button, iconName, text) {
+            button.innerHTML = icon(iconName) + '<span class="label">' + text + '</span>';
         }
         
         // The ? buttons next to a card title open a short help note under the title. One note is
@@ -356,52 +366,212 @@
             });
         }
         
-        function refreshLogs() {
-            fetch('/api/logs')
-                .then(r => r.json())
-                .then(data => {
-                    const container = document.getElementById('logs-container');
-                    const wasScrolledToBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 1;
-                    container.textContent = data.logs || 'No logs available';
-                    if (wasScrolledToBottom) {
-                        container.scrollTop = container.scrollHeight;
+        // ---- Device logs ----
+        // The log box starts hidden. The page asks for the log only while the box is shown, not
+        // paused and the browser tab is in front. After a failed request the wait grows from 5 s up
+        // to 60 s, and goes back to 3 s after the next success. The box is only redrawn when the
+        // text changed, is kept where it is while the reader has text selected in it, and follows
+        // new lines only when the reader was already at the bottom. Nothing is kept in the browser.
+        
+        function logsBox() {
+            return document.getElementById('logs-container');
+        }
+        
+        function logsShouldPoll() {
+            return logsVisible && !logsPaused && !document.hidden;
+        }
+        
+        function logsDelay() {
+            return logsFailures === 0 ? 3000 : Math.min(60000, 5000 * Math.pow(2, logsFailures - 1));
+        }
+        
+        function selectionInLogs() {
+            const selection = window.getSelection();
+            return !!selection && !selection.isCollapsed && logsBox().contains(selection.anchorNode);
+        }
+        
+        function renderLogs() {
+            if (!logsVisible || logsText === null || selectionInLogs()) {
+                return;
+            }
+            const box = logsBox();
+            const shown = logsText || 'No logs available';
+            if (box.textContent === shown) {
+                return;
+            }
+            const wasAtBottom = box.scrollHeight - box.clientHeight <= box.scrollTop + 50;
+            box.textContent = shown;
+            if (wasAtBottom || logsScrollToEnd) {
+                box.scrollTop = box.scrollHeight;
+            }
+            logsScrollToEnd = false;
+        }
+        
+        function fetchLogs() {
+            return fetch('/api/logs')
+                .then(r => {
+                    if (!r.ok) {
+                        throw new Error('Log fetch failed');
                     }
+                    return r.json();
+                })
+                .then(data => {
+                    logsText = data.logs || '';
+                    renderLogs();
+                    return true;
                 })
                 .catch(e => {
-                    document.getElementById('logs-container').textContent = 'Error loading logs: ' + e.message;
+                    if (logsText === null) {
+                        logsBox().textContent = 'Error loading logs: ' + e.message;
+                    }
+                    return false;
+                });
+        }
+        
+        function scheduleLogs() {
+            clearTimeout(logsTimer);
+            logsTimer = null;
+            if (logsShouldPoll()) {
+                logsTimer = setTimeout(pollLogs, logsDelay());
+            }
+        }
+        
+        function pollLogs() {
+            logsTimer = null;
+            if (logsInFlight || !logsShouldPoll()) {
+                return;
+            }
+            logsInFlight = true;
+            fetchLogs().then(ok => {
+                logsInFlight = false;
+                logsFailures = ok ? 0 : logsFailures + 1;
+                scheduleLogs();
+            });
+        }
+        
+        function startLogs() {
+            clearTimeout(logsTimer);
+            logsTimer = null;
+            pollLogs();
+        }
+        
+        function stopLogs() {
+            clearTimeout(logsTimer);
+            logsTimer = null;
+        }
+        
+        // Other actions call this to show fresh log lines. It does nothing while the box is
+        // hidden, paused, or the tab is in the background.
+        function refreshLogs() {
+            if (logsShouldPoll()) {
+                startLogs();
+            }
+        }
+        
+        function toggleLogs() {
+            logsVisible = !logsVisible;
+            const button = document.getElementById('logs-toggle-button');
+            setLabelButton(button, logsVisible ? 'eye-off' : 'eye', logsVisible ? 'Hide Logs' : 'View Logs');
+            button.setAttribute('aria-expanded', String(logsVisible));
+            logsBox().classList.toggle('hidden', !logsVisible);
+            if (logsVisible) {
+                logsScrollToEnd = true;
+                logsBox().textContent = 'Loading logs...';
+                renderLogs();
+                startLogs();
+            } else {
+                stopLogs();
+            }
+        }
+        
+        // One button: "Pause Updates" while the log is live, "Resume Updates" while it is paused.
+        // A paused box gets a warning-coloured border.
+        function pauseLogs() {
+            logsPaused = !logsPaused;
+            const button = document.getElementById('logs-pause-button');
+            setLabelButton(button, logsPaused ? 'play' : 'pause', logsPaused ? 'Resume Updates' : 'Pause Updates');
+            logsBox().classList.toggle('paused', logsPaused);
+            if (logsPaused) {
+                stopLogs();
+            } else if (logsVisible) {
+                startLogs();
+            }
+        }
+        
+        // Copy and Download use the text that is on screen. If the log was never loaded, they load
+        // it first.
+        function getLogsText() {
+            if (logsText !== null) {
+                return Promise.resolve(logsText);
+            }
+            return fetch('/api/logs')
+                .then(r => {
+                    if (!r.ok) {
+                        throw new Error('Log fetch failed');
+                    }
+                    return r.json();
+                })
+                .then(data => {
+                    logsText = data.logs || '';
+                    return logsText;
                 });
         }
         
         // The button keeps its icon; only the text in .label changes for two seconds.
-        function flashCopied(btn) {
+        function flashLabel(btn, text) {
             const label = btn.querySelector('.label');
-            const originalText = label.textContent;
-            label.textContent = 'Copied';
-            setTimeout(() => { label.textContent = originalText; }, 2000);
+            const original = label.dataset.original || label.textContent;
+            label.dataset.original = original;
+            label.textContent = text;
+            setTimeout(() => {
+                label.textContent = original;
+                delete label.dataset.original;
+            }, 2000);
         }
         
         function copyLogs(btn) {
-            const logs = document.getElementById('logs-container').textContent;
-            
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(logs).then(() => {
-                    flashCopied(btn);
-                }).catch(e => {
-                    copyLogsViaTextarea(logs, btn);
-                });
-            } else {
-                copyLogsViaTextarea(logs, btn);
-            }
+            getLogsText()
+                .then(text => {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        return navigator.clipboard.writeText(text).catch(() => copyLogsViaTextarea(text));
+                    }
+                    copyLogsViaTextarea(text);
+                })
+                .then(() => flashLabel(btn, 'Copied'))
+                .catch(e => showResult('Copy failed: ' + e.message, false));
         }
         
-        function copyLogsViaTextarea(text, btn) {
+        function copyLogsViaTextarea(text) {
             const textarea = document.createElement('textarea');
             textarea.value = text;
             document.body.appendChild(textarea);
             textarea.select();
             document.execCommand('copy');
             document.body.removeChild(textarea);
-            flashCopied(btn);
+        }
+        
+        function logFileStamp() {
+            const d = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
+                pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+        }
+        
+        function downloadLogs(btn) {
+            getLogsText()
+                .then(text => {
+                    const blob = new Blob([text || ''], {type: 'text/plain;charset=utf-8'});
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = 'adb-auto-enable-logs-' + logFileStamp() + '.txt';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    flashLabel(btn, 'Saved');
+                })
+                .catch(e => showResult('Download failed: ' + e.message, false));
         }
         
         function resetPairing() {
@@ -532,42 +702,10 @@
                 });
         }
         
-        document.addEventListener('DOMContentLoaded', function() {
-            const logsContainer = document.getElementById('logs-container');
-            const pausedIndicator = document.getElementById('paused-indicator');
-            
-            logsContainer.addEventListener('mousedown', function() {
-                autoRefreshPaused = true;
-                pausedIndicator.style.display = 'inline';
-                clearInterval(logsRefreshInterval);
-            });
-            
-            document.addEventListener('mouseup', function() {
-                setTimeout(() => {
-                    if (window.getSelection().toString().length === 0) {
-                        autoRefreshPaused = false;
-                        pausedIndicator.style.display = 'none';
-                        startLogsAutoRefresh();
-                    }
-                }, 100);
-            });
-        });
-        
-        function startLogsAutoRefresh() {
-            if (!autoRefreshPaused) {
-                logsRefreshInterval = setInterval(() => {
-                    if (!autoRefreshPaused) {
-                        refreshLogs();
-                    }
-                }, 3000);
-            }
-        }
-        
         document.getElementById('pair-code').addEventListener('input', onPairInput);
         document.getElementById('pair-port').addEventListener('input', onPairInput);
         
         refreshStatus();
-        refreshLogs();
         
         // Buttons name their action in data-action (and an optional data-arg) because the
         // Content-Security-Policy does not allow inline onclick handlers. The clicked button is
@@ -584,7 +722,10 @@
             switchPort: () => switchPort(),
             toggleWebServer: arg => toggleWebServer(arg === 'true'),
             runTest: () => runTest(),
+            toggleLogs: () => toggleLogs(),
+            pauseLogs: () => pauseLogs(),
             copyLogs: (arg, button) => copyLogs(button),
+            downloadLogs: (arg, button) => downloadLogs(button),
             findPort: () => findPort(),
             toggleHelp: arg => toggleHelp(arg)
         };
@@ -606,6 +747,14 @@
             }
         });
         
+        // A background tab stops asking for the log. Coming back asks again at once.
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) {
+                stopLogs();
+            } else if (logsShouldPoll()) {
+                startLogs();
+            }
+        });
+        
         setInterval(refreshStatus, 5000);
-        startLogsAutoRefresh();
     
