@@ -3,6 +3,7 @@ package com.tpn.adbautoenable.esphome;
 import static com.tpn.adbautoenable.esphome.EsphomeTestSupport.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
@@ -16,6 +17,7 @@ import org.junit.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  * Runs the real aioesphomeapi client (src/test/python/esphome_client.py) against the real server.
  * Skipped unless ESPHOME_INTEROP is set; the esphome-interop job in ci.yml sets it and fails the
  * build if any of these tests was skipped or if the number that ran is not the number expected
- * (2). Keep it at 2 tests, or change EXPECTED in ci.yml with it.
+ * (3). Keep it at 3 tests, or change EXPECTED in ci.yml with it.
  */
 public class EsphomeInteropTest {
     private static final EsphomeIdentity IDENTITY =
@@ -84,6 +86,27 @@ public class EsphomeInteropTest {
         }
     }
 
+    private static Map<String, Integer> countTypes(JSONArray entities) throws Exception {
+        Map<String, Integer> types = new HashMap<>();
+        for (int i = 0; i < entities.length(); i++) {
+            String type = entities.getJSONObject(i).getString("type");
+            Integer before = types.get(type);
+            types.put(type, before == null ? 1 : before + 1);
+        }
+        return types;
+    }
+
+    private static JSONObject entity(JSONArray entities, String objectId) throws Exception {
+        for (int i = 0; i < entities.length(); i++) {
+            JSONObject entity = entities.getJSONObject(i);
+            if (objectId.equals(entity.getString("object_id"))) {
+                return entity;
+            }
+        }
+        fail("no entity " + objectId);
+        return null;
+    }
+
     @Test public void theClientReadsTheDeviceInfo() throws Exception {
         JSONObject result = runClient("info");
         assertEquals(IDENTITY.name, result.getString("name"));
@@ -106,12 +129,7 @@ public class EsphomeInteropTest {
 
         JSONArray entities = result.getJSONArray("entities");
         assertEquals(EntityCatalog.all().size(), entities.length());
-        Map<String, Integer> types = new HashMap<>();
-        for (int i = 0; i < entities.length(); i++) {
-            String type = entities.getJSONObject(i).getString("type");
-            Integer before = types.get(type);
-            types.put(type, before == null ? 1 : before + 1);
-        }
+        Map<String, Integer> types = countTypes(entities);
         assertEquals(Integer.valueOf(5), types.get("BinarySensorInfo"));
         assertEquals(Integer.valueOf(4), types.get("SensorInfo"));
         assertEquals(Integer.valueOf(6), types.get("TextSensorInfo"));
@@ -131,6 +149,55 @@ public class EsphomeInteropTest {
 
         assertTrue(result.getBoolean("button_pressed"));
         waitUntil(() -> state.runSetupCalls.get() == 1);
+        waitUntil(() -> server.clientCount() == 0);
+        assertTrue(server.isRunning());
+    }
+
+    @Test public void theClientListsTheControlsAndSendsEveryCommand() throws Exception {
+        state.controls = true;
+        // The state thread closes the clients when the setting changes; let it see the change
+        // before the client connects.
+        Thread.sleep(400);
+        JSONObject result = runClient("controls");
+        assertEquals(0, result.getInt("services"));
+
+        JSONArray entities = result.getJSONArray("entities");
+        assertEquals(EntityCatalog.listed(true).size(), entities.length());
+        Map<String, Integer> types = countTypes(entities);
+        assertEquals(Integer.valueOf(5), types.get("BinarySensorInfo"));
+        assertEquals(Integer.valueOf(4), types.get("SensorInfo"));
+        assertEquals(Integer.valueOf(6), types.get("TextSensorInfo"));
+        assertEquals(Integer.valueOf(4), types.get("ButtonInfo"));
+        assertEquals(Integer.valueOf(1), types.get("SwitchInfo"));
+        assertEquals(Integer.valueOf(1), types.get("NumberInfo"));
+
+        JSONObject portSwitching = entity(entities, EntityCatalog.PORT_SWITCHING);
+        assertTrue(portSwitching.getBoolean("disabled_by_default"));
+        assertEquals(Entity.CATEGORY_CONFIG, portSwitching.getInt("category"));
+        JSONObject targetPort = entity(entities, EntityCatalog.TARGET_PORT);
+        assertTrue(targetPort.getBoolean("disabled_by_default"));
+        assertEquals(Entity.CATEGORY_CONFIG, targetPort.getInt("category"));
+        assertEquals(1.0, targetPort.getDouble("min_value"), 0.0);
+        assertEquals(65535.0, targetPort.getDouble("max_value"), 0.0);
+        assertEquals(1.0, targetPort.getDouble("step"), 0.0);
+        assertFalse(entity(entities, EntityCatalog.SWITCH_PORT).getBoolean("disabled_by_default"));
+
+        JSONObject before = result.getJSONObject("states");
+        assertEquals(17, before.length());
+        assertTrue(before.getJSONObject("port_switching").getBoolean("state"));
+        assertEquals(5555.0, before.getJSONObject("target_port").getDouble("state"), 0.0);
+
+        JSONObject after = result.getJSONObject("states_after");
+        assertNotNull(after.optJSONObject("port_switching"));
+        assertFalse(after.getJSONObject("port_switching").getBoolean("state"));
+        assertEquals(7777.0, after.getJSONObject("target_port").getDouble("state"), 0.0);
+
+        waitUntil(() -> state.switchPortCalls.get() == 1);
+        waitUntil(() -> state.findPortCalls.get() == 1);
+        waitUntil(() -> state.permissionCalls.get() == 1);
+        assertEquals(Collections.singletonList(Boolean.FALSE), state.portSwitchingSets);
+        assertEquals(Collections.singletonList(7777), state.targetPortsSet);
+        assertEquals(0, state.runSetupCalls.get());
         waitUntil(() -> server.clientCount() == 0);
         assertTrue(server.isRunning());
     }
