@@ -52,7 +52,7 @@ These checks run before the access code is looked at.
 
 Use the device's IP address in the URL, not a hostname. A reverse proxy or a hostname in front of the device is refused. If the device's IP changes, use the new one.
 
-Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that forbids framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`. No CORS headers are sent, so other websites cannot read API responses.
+Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that allows only this server's own scripts and styles (no inline code) and forbids framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`. No CORS headers are sent, so other websites cannot read API responses.
 
 ## Requests and responses
 
@@ -236,7 +236,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:
 
 ## Static content
 
-`/style.css`, `/login.js` and `/session.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` needs authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
+`/style.css`, `/login.js`, `/session.js` and `/theme.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` needs authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
 
 ## Changes from earlier versions
 

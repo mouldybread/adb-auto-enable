@@ -5,16 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <title>ADB Auto-Enable Configuration</title>
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('adb-theme');
-                if (t === 'light' || t === 'dark') {
-                    document.documentElement.setAttribute('data-theme', t);
-                }
-            } catch (e) {}
-        })();
-    </script>
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -52,8 +43,8 @@
                 <div class="status-value" id="current-port">Loading...</div>
             </div>
         </div>
-        <button onclick="refreshStatus()">🔄 Refresh Status</button>
-        <button onclick="logout()" class="secondary">🚪 Log out</button>
+        <button data-action="refreshStatus">🔄 Refresh Status</button>
+        <button data-action="logout" class="secondary">🚪 Log out</button>
     </div>
     
     <div class="card" id="pairing-card">
@@ -67,18 +58,18 @@
         <div>
             <input type="text" id="pair-code" placeholder="Pairing Code" />
             <input type="number" id="pair-port" placeholder="Pairing Port" />
-            <button onclick="pairDevice()">🔗 Pair Device</button>
+            <button data-action="pairDevice">🔗 Pair Device</button>
         </div>
         <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>
     </div>
     
-    <div class="card" id="paired-card" style="display:none">
+    <div class="card hidden" id="paired-card">
         <h2>✅ Device Paired</h2>
         <div class="instruction">Your device is successfully paired and ready to use!</div>
-        <button onclick="resetPairing()" class="danger">🔄 Reset Pairing</button>
+        <button data-action="resetPairing" class="danger">🔄 Reset Pairing</button>
     </div>
     
-    <div class="card" id="secure-settings-card" style="display:none">
+    <div class="card hidden" id="secure-settings-card">
         <h2>🔑 Secure Settings Permission</h2>
         <div class="instruction">
             The app does not have the Secure Settings permission, so it cannot turn wireless debugging on by itself.
@@ -93,7 +84,7 @@
             <div class="status-label">Wireless debugging:</div>
             <div class="status-value" id="wireless-debugging-status">Loading...</div>
         </div>
-        <button id="secure-settings-retry-button" onclick="retrySecureSettingsPermission()">🔑 Request Permission Again</button>
+        <button id="secure-settings-retry-button" data-action="retrySecureSettingsPermission">🔑 Request Permission Again</button>
     </div>
     
     <div class="card" id="port-config-card">
@@ -103,8 +94,8 @@
         </div>
         <div>
             <input type="number" id="target-port-input" placeholder="Target Port" />
-            <button onclick="saveTargetPort()" class="secondary">💾 Save Port</button>
-            <button id="save-switch-button" onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
+            <button data-action="saveTargetPort" class="secondary">💾 Save Port</button>
+            <button id="save-switch-button" data-action="saveAndSwitchPort" class="warning">💾 Save & Switch</button>
         </div>
         <div id="port-switch-off-note" class="info">Port switching is turned off, so Save &amp; Switch is disabled. Saving the port only stores it for when port switching is turned back on.</div>
     </div>
@@ -118,11 +109,11 @@
             <div class="status-label">Port switching:</div>
             <div class="status-value" id="switch-port-status">Loading...</div>
         </div>
-        <button id="switch-port-off-btn" onclick="toggleSwitchPort(false)" class="warning">⏸️ Turn Off Port Switching</button>
-        <button id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">▶️ Turn On Port Switching</button>
+        <button id="switch-port-off-btn" data-action="toggleSwitchPort" data-arg="false" class="warning">⏸️ Turn Off Port Switching</button>
+        <button id="switch-port-on-btn" data-action="toggleSwitchPort" data-arg="true" class="secondary hidden">▶️ Turn On Port Switching</button>
     </div>
     
-    <div class="card" id="find-port-card" style="display:none">
+    <div class="card hidden" id="find-port-card">
         <h2>&#128269; Automatic Recovery</h2>
         <div class="instruction">
             With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first.
@@ -131,7 +122,7 @@
             <div class="status-label">Last recovery:</div>
             <div class="status-value" id="last-recovery">Loading...</div>
         </div>
-        <button id="find-port-button" onclick="findPort()">Find Port Now</button>
+        <button id="find-port-button" data-action="findPort">Find Port Now</button>
     </div>
 
     <div class="card" id="switch-card">
@@ -139,7 +130,7 @@
         <div class="instruction">
             After pairing and enabling wireless debugging, switch ADB to your target port:
         </div>
-        <button onclick="switchPort()">🔀 Switch Target Port Now</button>
+        <button data-action="switchPort">🔀 Switch Target Port Now</button>
     </div>
     
     <div class="card">
@@ -147,8 +138,8 @@
         <div class="instruction">
             Disable the web server to run completely silent on future boots and reduce resource usage:
         </div>
-        <button onclick="toggleWebServer(false)" class="danger">🛑 Disable Web Server</button>
-        <button onclick="toggleWebServer(true)" class="secondary">🟢 Enable Web Server</button>
+        <button data-action="toggleWebServer" data-arg="false" class="danger">🛑 Disable Web Server</button>
+        <button data-action="toggleWebServer" data-arg="true" class="secondary">🟢 Enable Web Server</button>
     </div>
 
     <div class="card">
@@ -156,54 +147,18 @@
         <div class="instruction">
             Test the full boot configuration sequence:
         </div>
-        <button onclick="runTest()">▶️ Run Test Now</button>
+        <button data-action="runTest">▶️ Run Test Now</button>
     </div>
     
     <div class="card">
         <h2>📋 Live Logs</h2>
         <div class="logs-controls">
-            <button onclick="copyLogs()" class="secondary">📋 Copy to Clipboard</button>
-            <span id="paused-indicator" class="paused" style="display:none">Auto-refresh paused</span>
+            <button data-action="copyLogs" class="secondary">📋 Copy to Clipboard</button>
+            <span id="paused-indicator" class="paused hidden">Auto-refresh paused</span>
         </div>
         <div id="logs-container">Loading logs...</div>
     </div>
     
-    <script>
-        (function () {
-            var KEY = 'adb-theme';
-            var modes = ['auto', 'light', 'dark'];
-            var labels = {auto: '🌓 Auto', light: '☀️ Light', dark: '🌙 Dark'};
-            var button = document.getElementById('theme-toggle');
-            var current = 'auto';
-            try {
-                var saved = localStorage.getItem(KEY);
-                if (saved === 'light' || saved === 'dark') {
-                    current = saved;
-                }
-            } catch (e) {}
-            function apply(mode) {
-                if (mode === 'auto') {
-                    document.documentElement.removeAttribute('data-theme');
-                } else {
-                    document.documentElement.setAttribute('data-theme', mode);
-                }
-                button.textContent = labels[mode];
-                button.setAttribute('aria-label', 'Theme: ' + mode + '. Click to change.');
-            }
-            button.addEventListener('click', function () {
-                current = modes[(modes.indexOf(current) + 1) % modes.length];
-                try {
-                    if (current === 'auto') {
-                        localStorage.removeItem(KEY);
-                    } else {
-                        localStorage.setItem(KEY, current);
-                    }
-                } catch (e) {}
-                apply(current);
-            });
-            apply(current);
-        })();
-    </script>
     <script src="/session.js"></script>
     <script src="/app.js"></script>
 </body>
