@@ -482,12 +482,12 @@
             }
         }
         
-        // One button: "Pause Updates" while the log is live, "Resume Updates" while it is paused.
-        // A paused box gets a warning-coloured border.
+        // One button: "Pause" while the log is live, "Resume" while it is paused. A paused box
+        // gets a warning-coloured border.
         function pauseLogs() {
             logsPaused = !logsPaused;
             const button = document.getElementById('logs-pause-button');
-            setLabelButton(button, logsPaused ? 'play' : 'pause', logsPaused ? 'Resume Updates' : 'Pause Updates');
+            setLabelButton(button, logsPaused ? 'play' : 'pause', logsPaused ? 'Resume' : 'Pause');
             logsBox().classList.toggle('paused', logsPaused);
             if (logsPaused) {
                 stopLogs();

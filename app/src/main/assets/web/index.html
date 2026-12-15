@@ -41,7 +41,7 @@
     </div>
 
     <div class="page-header">
-        <h1><img src="/logo.svg" alt="" width="36" height="36" align="middle"> ADB Auto-Enable Configuration</h1>
+        <h1><img src="/logo.svg" alt="" width="36" height="36"> ADB Auto-Enable Configuration</h1>
         <div class="header-actions">
             <button type="button" id="theme-toggle" class="theme-toggle">Theme</button>
             <button type="button" class="header-btn" data-action="logout"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>Log out</button>
@@ -88,7 +88,6 @@
             <button id="pair-button" data-action="pairDevice" disabled><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Pair Device</button>
         </div>
         <div id="pair-result" class="status hidden" role="status"></div>
-        <p class="hint">After pairing, the app tries to grant itself the Secure Settings permission. The Permission box below shows the outcome.</p>
     </div>
     
     <div class="card" id="secure-settings-card">
@@ -141,7 +140,7 @@
             <button id="web-server-button" data-action="toggleWebServer" data-arg="false" class="secondary" disabled>Loading...</button>
         </div>
         <div class="card">
-            <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup Sequence<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-test" aria-expanded="false" aria-controls="help-test" aria-label="Help: Run Setup Sequence">?</button></h2>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-test" aria-expanded="false" aria-controls="help-test" aria-label="Help: Run Setup">?</button></h2>
             <div id="help-test" class="help-pop hidden" role="note">
                 Runs the full boot configuration sequence now, the same one the app runs at boot. Progress shows in the logs below.
             </div>
@@ -165,7 +164,7 @@
         <h2><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Device Logs</h2>
         <div class="logs-controls">
             <button type="button" id="logs-toggle-button" class="secondary" data-action="toggleLogs" aria-expanded="false" aria-controls="logs-container"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span class="label">View Logs</span></button>
-            <button type="button" id="logs-pause-button" class="secondary" data-action="pauseLogs"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span class="label">Pause Updates</span></button>
+            <button type="button" id="logs-pause-button" class="secondary" data-action="pauseLogs"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span class="label">Pause</span></button>
             <button type="button" class="secondary" data-action="copyLogs"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span class="label">Copy Logs</span></button>
             <button type="button" class="secondary" data-action="downloadLogs"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="label">Download</span></button>
         </div>

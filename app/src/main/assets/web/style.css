@@ -80,9 +80,10 @@ body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padd
 .card-row .card { margin-bottom: 0; padding: 16px; }
 .card-row .card h2 { font-size: 16px; margin-top: 0; }
 .card-row .card button:not(.help-btn) { width: 100%; margin: 5px 0; }
-.page-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.page-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 20px; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-h1 { color: var(--heading); margin-top: 0; }
+h1 { display: flex; align-items: center; gap: 10px; color: var(--heading); margin: 0; }
+h1 img { flex-shrink: 0; }
 h2 { color: var(--subheading); font-size: 18px; border-bottom: 2px solid var(--accent-line); padding-bottom: 10px; }
 h2.with-action { display: flex; align-items: center; }
 h2 .icon { color: var(--accent-line); }
@@ -97,7 +98,8 @@ button.theme-toggle, button.header-btn { background: var(--toggle-bg); color: va
 button.theme-toggle .icon, button.header-btn .icon { margin-right: 0.4em; }
 button.icon-btn { background: var(--toggle-bg); color: var(--toggle-text); margin: 0 0 0 auto; padding: 6px 8px; line-height: 1; }
 button.icon-btn .icon { margin: 0; color: inherit; }
-button.help-btn { width: 28px; height: 28px; padding: 0; margin: 0 0 0 10px; border-radius: 50%; font-size: 14px; font-weight: bold; line-height: 1; vertical-align: middle; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
+button.help-btn { position: relative; width: 16px; height: 16px; padding: 0; margin: 0 0 0 8px; border-radius: 50%; font-size: 10px; font-weight: bold; line-height: 1; vertical-align: middle; background: var(--toggle-bg); color: var(--toggle-text); border: 1px solid var(--input-border); }
+button.help-btn::after { content: ""; position: absolute; top: -9px; right: -9px; bottom: -9px; left: -9px; }
 button.help-btn[aria-expanded="true"] { background: var(--btn-primary); color: var(--btn-text); border-color: var(--btn-primary); }
 input { padding: 10px; font-size: 14px; background: var(--input-bg); color: var(--input-text); border: 1px solid var(--input-border); border-radius: 4px; width: 200px; margin: 5px; }
 input::placeholder { color: var(--placeholder); opacity: 1; }
@@ -121,7 +123,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .status-value { flex: 1; text-align: right; overflow-wrap: anywhere; }
 .status-row button { margin: 0; flex-shrink: 0; }
 .logs-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.logs-controls button { flex: 1 1 140px; margin: 0; display: inline-flex; align-items: center; justify-content: center; }
+.logs-controls button { flex: 1 1 120px; margin: 0; padding: 12px 10px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
 #logs-container { background: var(--logs-bg); color: var(--logs-text); font-family: 'Courier New', monospace; font-size: 12px; padding: 15px; border: 2px solid var(--input-border); border-radius: 4px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
 #logs-container.paused { border-color: var(--btn-warning); }
 @media (max-width: 768px) {
