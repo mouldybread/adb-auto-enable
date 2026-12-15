@@ -126,7 +126,7 @@
     </div>
     
     <div class="card" id="port-config-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Target Port Configuration<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-port" aria-expanded="false" aria-controls="help-port" aria-label="Help: Target Port Configuration">?</button></h2>
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Target Port<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-port" aria-expanded="false" aria-controls="help-port" aria-label="Help: Target Port">?</button></h2>
         <div id="help-port" class="help-pop hidden" role="note">
             Set the target TCP port. Save Port stores it. Save &amp; Switch stores it and switches ADB to that port now.
             While port switching is off, Save &amp; Switch is disabled and saving only stores the port for when switching is turned back on.
@@ -135,7 +135,7 @@
         <div class="form-row">
             <input type="number" id="target-port-input" placeholder="Target Port" />
             <button data-action="saveTargetPort" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save Port</button>
-            <button id="save-switch-button" data-action="saveAndSwitchPort" class="warning"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save &amp; Switch</button>
+            <button id="save-switch-button" data-action="saveAndSwitchPort" class="accent"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save &amp; Switch</button>
             <button id="switch-now-button" data-action="switchPort" class="hidden"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Now</button>
         </div>
     </div>

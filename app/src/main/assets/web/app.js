@@ -13,9 +13,10 @@
             return '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
         }
         
-        // A status value is always an icon and a word, so it never relies on colour alone.
-        function badge(ok, text) {
-            return '<span class="status ' + (ok ? 'good' : 'bad') + '">' + icon(ok ? 'check' : 'x') + text + '</span>';
+        // A status value is always an icon and a word, so it never relies on colour alone. The
+        // optional extra class makes it smaller ("compact").
+        function badge(ok, text, extraClass) {
+            return '<span class="status ' + (ok ? 'good' : 'bad') + (extraClass ? ' ' + extraClass : '') + '">' + icon(ok ? 'check' : 'x') + text + '</span>';
         }
         
         // A button that flips a setting. It always names what pressing it does, so the button is
@@ -193,7 +194,7 @@
                     const webServerEnabled = data.webServerEnabled !== false;
                     
                     document.getElementById('pairing-status').innerHTML =
-                        badge(data.isPaired, data.isPaired ? 'Paired' : 'Not paired');
+                        badge(data.isPaired, data.isPaired ? 'Paired' : 'Not paired', 'compact');
                     if (!switchPortEnabled) {
                         document.getElementById('port-status').innerHTML =
                             '<span class="status">Not used (port switching is off)</span>';
@@ -239,7 +240,7 @@
                         switchPortEnabled ? 'false' : 'true',
                         switchPortEnabled ? 'power' : 'play',
                         switchPortEnabled ? 'Turn Off' : 'Turn On',
-                        switchPortEnabled ? 'warning' : 'secondary');
+                        switchPortEnabled ? 'accent' : 'secondary');
                     // While the Disable button waits for its second press, the refresh leaves it alone.
                     if (!webServerArmed) {
                         setToggle(document.getElementById('web-server-button'),

@@ -20,6 +20,7 @@
     --btn-text: #FFFFFF;
     --btn-primary: #1D4F8C;
     --btn-secondary: #3B5675;
+    --btn-accent: #1F6F78;
     --btn-warning: #A24A00;
     --btn-danger: #B3261E;
     --toggle-bg: #DCE4EE;
@@ -56,6 +57,7 @@
     --bad-text: #F7BFC2;
     --btn-primary: #2F6DB5;
     --btn-secondary: #4A6482;
+    --btn-accent: #26808A;
     --btn-danger: #C93B33;
     --toggle-bg: #1F3350;
     --toggle-text: #E6EDF3;
@@ -91,6 +93,7 @@ button { background: var(--btn-primary); color: var(--btn-text); border: none; p
 button:hover { filter: brightness(0.9); }
 button:disabled, button:disabled:hover { opacity: 0.5; cursor: not-allowed; filter: none; }
 button.secondary { background: var(--btn-secondary); }
+button.accent { background: var(--btn-accent); }
 button.warning { background: var(--btn-warning); }
 button.danger { background: var(--btn-danger); }
 button.small { padding: 4px 10px; font-size: 13px; }
@@ -112,6 +115,7 @@ input::placeholder { color: var(--placeholder); opacity: 1; }
 .intro { background: var(--instruction-bg); color: var(--text); padding: 15px; border-radius: 4px; margin: 10px 0; }
 .form-message { background: var(--bad-bg); color: var(--bad-text); padding: 10px; border-radius: 4px; margin: 10px 0; }
 .status { padding: 8px; border-radius: 4px; margin: 5px 0; display: inline-flex; align-items: center; }
+.status.compact { padding: 4px 10px; font-size: 13px; margin: 0; }
 .status .icon { margin-right: 0.3em; }
 .status.good { background: var(--good-bg); color: var(--good-text); }
 .status.bad { background: var(--bad-bg); color: var(--bad-text); }
