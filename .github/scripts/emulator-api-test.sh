@@ -19,7 +19,7 @@ APK="${1:-$(ls app/build/outputs/apk/debug/*.apk 2> /dev/null | head -n 1)}"
 PKG="com.tpn.adbautoenable.debug"
 MAIN="${PKG}/com.tpn.adbautoenable.MainActivity"
 PORT=9093
-BASE="http://127.0.0.1:${PORT}"
+BASE="https://127.0.0.1:${PORT}"
 SKIP_REBOOT="${SKIP_REBOOT:-0}"
 SKIP_UI="${SKIP_UI:-0}"
 WITH_EXPIRY="${WITH_EXPIRY:-0}"
@@ -49,7 +49,7 @@ http() {
   local method="$1" path="$2"
   shift 2
   rm -f "$WORK/h" "$WORK/b"
-  STATUS="$(curl -sS -m 15 -X "$method" -D "$WORK/h" -o "$WORK/b" -w '%{http_code}' "$@" "${BASE}${path}" 2> "$WORK/curl.err")" || true
+  STATUS="$(curl -ksS -m 15 -X "$method" -D "$WORK/h" -o "$WORK/b" -w '%{http_code}' "$@" "${BASE}${path}" 2> "$WORK/curl.err")" || true
   [[ -f "$WORK/h" ]] || : > "$WORK/h"
   [[ -f "$WORK/b" ]] || : > "$WORK/b"
 }
@@ -108,7 +108,7 @@ wait_for() { # description tries command...
 }
 # --- helpers end
 
-web_up() { [[ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "${BASE}/api/status")" == "401" ]]; }
+web_up() { [[ "$(curl -ks -m 3 -o /dev/null -w '%{http_code}' "${BASE}/api/status")" == "401" ]]; }
 web_down() { ! web_up; }
 
 wait_boot() {
@@ -180,7 +180,7 @@ status_field() { http GET /api/status "${AUTH[@]}"; jget "$1"; }
 section "0. Set up"
 for tool in adb curl python3; do command -v "$tool" > /dev/null || die "$tool not found"; done
 [[ -n "$APK" && -f "$APK" ]] || die "debug APK not found (build it with ./gradlew :app:assembleDebug or pass its path)"
-curl -s -m 2 -o /dev/null "${BASE}/" && die "something already answers on 127.0.0.1:${PORT}; free the port and run again"
+curl -ks -m 2 -o /dev/null "${BASE}/" && die "something already answers on 127.0.0.1:${PORT}; free the port and run again"
 wait_boot || die "emulator did not finish booting"
 root_adb
 echo "device: API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), build type $(adb shell getprop ro.build.type | tr -d '\r')"
@@ -219,7 +219,7 @@ for ip in $(adb shell ip -o -4 addr show 2> /dev/null | tr -d '\r' | awk '{print
 done
 [[ "$found" == "1" ]] && pass "the device's own IP is accepted as Host" || warn "no device IP was accepted as Host (could not read the IP, or the app uses another address)"
 
-for tc in "http://127.0.0.1:${PORT}|200" "http://evil.example|403" "null|403" "http://127.0.0.1:${PORT}.evil.example|403" "https://127.0.0.1:${PORT}|403"; do
+for tc in "https://127.0.0.1:${PORT}|200" "https://evil.example|403" "null|403" "https://127.0.0.1:${PORT}.evil.example|403" "http://127.0.0.1:${PORT}|403"; do
   o="${tc%%|*}"
   want="${tc##*|}"
   port_value="$TP"
@@ -227,7 +227,7 @@ for tc in "http://127.0.0.1:${PORT}|200" "http://evil.example|403" "null|403" "h
   http POST /api/port "${AUTH[@]}" -H "Origin: ${o}" -d "port=${port_value}"
   expect_status "POST with Origin '${o}'" "$want"
 done
-for tc in "http://127.0.0.1:${PORT}/|200" "http://127.0.0.1:${PORT}/some/page|200" "http://evil.example/|403" "http://127.0.0.1:${PORT}.evil.example/|403"; do
+for tc in "https://127.0.0.1:${PORT}/|200" "https://127.0.0.1:${PORT}/some/page|200" "https://evil.example/|403" "https://127.0.0.1:${PORT}.evil.example/|403"; do
   r="${tc%%|*}"
   want="${tc##*|}"
   port_value="$TP"
@@ -235,18 +235,18 @@ for tc in "http://127.0.0.1:${PORT}/|200" "http://127.0.0.1:${PORT}/some/page|20
   http POST /api/port "${AUTH[@]}" -H "Referer: ${r}" -d "port=${port_value}"
   expect_status "POST with Referer '${r}' and no Origin" "$want"
 done
-http POST /api/port "${AUTH[@]}" -H "Host: localhost:${PORT}" -H "Origin: http://localhost:${PORT}" -d "port=${TP}"
+http POST /api/port "${AUTH[@]}" -H "Host: localhost:${PORT}" -H "Origin: https://localhost:${PORT}" -d "port=${TP}"
 expect_status "POST via localhost with a matching Origin" 200
-http POST /api/switchport "${AUTH[@]}" -H "Origin: http://evil.example" -d "enabled=false"
+http POST /api/switchport "${AUTH[@]}" -H "Origin: https://evil.example" -d "enabled=false"
 expect_status "cross-origin POST to /api/switchport" 403
 [[ "$(status_field targetPort)" == "$TP" ]] && pass "refused cross-origin requests did not change the target port" || fail "target port changed by a refused request"
 [[ "$(status_field switchPortEnabled)" == "true" ]] && pass "refused cross-origin request did not change port switching" || fail "port switching changed by a refused request"
 
-http OPTIONS /api/status -H "Origin: http://evil.example" -H "Access-Control-Request-Method: POST"
+http OPTIONS /api/status -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST"
 expect_status "OPTIONS preflight (no code)" 405
 expect_hdr "OPTIONS" "Allow" "POST"
 check_sec "OPTIONS response"
-http GET /api/status "${AUTH[@]}" -H "Origin: http://evil.example"
+http GET /api/status "${AUTH[@]}" -H "Origin: https://evil.example"
 expect_status "cross-origin GET with a code (readable only with CORS, which is never sent)" 200
 check_sec "GET with a foreign Origin"
 
@@ -291,10 +291,9 @@ expect_status "login with the right code" 200
 expect_json "login" success true
 SETCOOKIE="$(grep -i '^set-cookie:' "$WORK/h" | head -n 1)"
 [[ "$TOKEN" =~ ^[0-9a-f]{64}$ ]] && pass "session token is 64 hex characters" || fail "unexpected session token format: '${TOKEN}'"
-for flag in "Max-Age=31536000" "Path=/" "HttpOnly" "SameSite=Strict"; do
+for flag in "Max-Age=31536000" "Path=/" "HttpOnly" "SameSite=Strict" "Secure"; do
   grep -qF "$flag" <<< "$SETCOOKIE" && pass "cookie flag ${flag}" || fail "cookie lacks ${flag} (${SETCOOKIE})"
 done
-grep -qi "secure" <<< "$SETCOOKIE" && fail "cookie is marked Secure, so a browser would not send it over plain HTTP" || pass "cookie is not marked Secure (the server speaks plain HTTP)"
 check_sec "login response"
 TOKEN1="$TOKEN"
 

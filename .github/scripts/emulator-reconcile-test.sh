@@ -66,7 +66,7 @@ service_running() {
 
 web_up() {
   local out
-  out="$(curl -sS --max-time 3 "http://127.0.0.1:${PORT}/api/status")"
+  out="$(curl -ksS --max-time 3 "https://127.0.0.1:${PORT}/api/status")"
   grep -q 'Access code required' <<< "$out"
 }
 
@@ -120,7 +120,7 @@ PY
   adb shell input tap $xy
 }
 
-get_status() { curl -sS --max-time 5 -H "X-Access-Code: ${ACCESS_CODE}" "http://127.0.0.1:${PORT}/api/status"; }
+get_status() { curl -ksS --max-time 5 -H "X-Access-Code: ${ACCESS_CODE}" "https://127.0.0.1:${PORT}/api/status"; }
 
 switching_is() {
   get_status | grep -qE "\"switchPortEnabled\"[[:space:]]*:[[:space:]]*$1"
@@ -128,8 +128,8 @@ switching_is() {
 
 set_switching() {
   local code
-  code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
-    -H "X-Access-Code: ${ACCESS_CODE}" -d "enabled=$1" "http://127.0.0.1:${PORT}/api/switchport")"
+  code="$(curl -ksS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
+    -H "X-Access-Code: ${ACCESS_CODE}" -d "enabled=$1" "https://127.0.0.1:${PORT}/api/switchport")"
   [[ "$code" == "200" ]] || fail "POST /api/switchport enabled=$1 returned ${code}"
   wait_for "switchPortEnabled is $1" 10 switching_is "$1" || fail "/api/status does not show switchPortEnabled=$1"
 }
