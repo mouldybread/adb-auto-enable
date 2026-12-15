@@ -71,23 +71,23 @@ public class MainActivity extends Activity {
         logo.setContentDescription("ADB Auto-Enable logo");
         logo.setPadding(0, 0, 0, 20);
 
-        // The title bar already shows the app name, so the first line is the address of the web interface
+        // The title bar already shows the app name, so the first line is the address of the web
+        // interface, centred under the logo
         TextView urlText = new TextView(this);
         urlText.setTextSize(20);
         urlText.setTextColor(0xFF2196F3);
+        urlText.setGravity(Gravity.CENTER_HORIZONTAL);
         urlText.setText("http://" + getLocalIpAddress() + ":" + WEB_PORT);
 
-        // Access code needed to open the web interface or call the API
+        // Access code needed to open the web interface or call the API: one centred line, with
+        // the button to replace it on its own centred line below
         AccessControl access = PrefsAccessStore.forContext(this);
-
-        LinearLayout codeRow = new LinearLayout(this);
-        codeRow.setOrientation(LinearLayout.HORIZONTAL);
-        codeRow.setGravity(Gravity.CENTER_VERTICAL);
-        codeRow.setPadding(0, 30, 0, 0);
 
         TextView codeText = new TextView(this);
         codeText.setTextSize(24);
         codeText.setTypeface(Typeface.MONOSPACE);
+        codeText.setGravity(Gravity.CENTER_HORIZONTAL);
+        codeText.setPadding(0, 30, 0, 0);
         codeText.setText(accessCodeLine(access.getOrCreateCode()));
 
         Button newCodeButton = new Button(this);
@@ -102,9 +102,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        buttonParams.leftMargin = 40;
-        codeRow.addView(codeText);
-        codeRow.addView(newCodeButton, buttonParams);
+        buttonParams.gravity = Gravity.CENTER_HORIZONTAL;
 
         // Native On-Device Toggle Switch for Web Server
         webServerSwitch = new Switch(this);
@@ -143,17 +141,12 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_SWITCH_PORT_ENABLED, isChecked).apply();
         });
 
-        TextView instructionText = new TextView(this);
-        instructionText.setText("\nOpen this URL in your browser and enter the access code to configure pairing, target ports, and manage the app.\n\nGenerating a new code logs out every browser and script that used the old one.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
-        // Lets a remote's D-pad move focus here, so the screen scrolls down to the end of the text
-        instructionText.setFocusable(true);
-
         layout.addView(logo);
         layout.addView(urlText);
-        layout.addView(codeRow);
+        layout.addView(codeText);
+        layout.addView(newCodeButton, buttonParams);
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
-        layout.addView(instructionText);
 
         // Scrollable, so nothing is cut off on small or low-resolution screens
         ScrollView scrollView = new ScrollView(this);
