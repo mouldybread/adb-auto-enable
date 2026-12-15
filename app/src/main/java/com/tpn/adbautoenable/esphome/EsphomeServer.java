@@ -1,6 +1,11 @@
 package com.tpn.adbautoenable.esphome;
 
 import com.tpn.adbautoenable.TargetPortRule;
+import com.tpn.adbautoenable.esphome.noise.NoiseException;
+import com.tpn.adbautoenable.esphome.noise.NoiseFrameReader;
+import com.tpn.adbautoenable.esphome.noise.NoiseFrames;
+import com.tpn.adbautoenable.esphome.noise.NoiseReject;
+import com.tpn.adbautoenable.esphome.noise.NoiseResponder;
 import com.tpn.adbautoenable.esphome.protocol.ControlMessages;
 import com.tpn.adbautoenable.esphome.protocol.EntityMessages;
 import com.tpn.adbautoenable.esphome.protocol.Message;
@@ -15,6 +20,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -24,19 +30,28 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
- * The ESPHome native API server: plaintext frames, the hello, device info, ping, disconnect, the
- * entity list, state pushes, the Run setup now button and, while the controls setting is on,
- * the controls (three buttons, a switch and a number). It binds the first free port from 6053
- * (see PortFallback), takes a few clients at most, and does no work for a client that has not
- * said hello. It never touches the main thread: one accept thread, one thread for each client
- * and, while the server has a state source, one thread that pushes state once a second to the
- * clients that subscribed (only what changed since the last push to that client). Plaintext is
- * allowed only when the caller says so (debug builds and the tests); otherwise every connection
- * is closed at once, because encryption comes in a later checkpoint. The limits and the way a
- * connection ends follow the Stream Viewer server (EsphomeServer.kt in android-stream-viewer).
- * No Android classes.
+ * The ESPHome native API server: the hello, device info, ping, disconnect, the entity list, state
+ * pushes, the Run setup now button and, while the controls setting is on, the controls (three
+ * buttons, a switch and a number). It binds the first free port from 6053 (see PortFallback),
+ * takes a few clients at most, and does no work for a client that has not said hello. It never
+ * touches the main thread: one accept thread, one thread for each client and, while the server
+ * has a state source, one thread that pushes state once a second to the clients that subscribed
+ * (only what changed since the last push to that client). The limits and the way a connection
+ * ends follow the Stream Viewer server (EsphomeServer.kt in android-stream-viewer). No Android
+ * classes.
+ *
+ * The first byte of a connection says how it talks: 0x00 is a plaintext frame and 0x01 an
+ * encrypted one (Noise_NNpsk0_25519_ChaChaPoly_SHA256, with the key from the noise key supplier).
+ * Plaintext is served only when the caller says so (debug builds and the tests). Otherwise a
+ * plaintext client gets the reject frame ESPHome sends for a bad indicator byte, which a client
+ * reports as "this device needs encryption", and is closed. A client with the wrong key gets the
+ * "Handshake MAC failure" reject frame and is closed. Without a usable key (none, the wrong
+ * size, all zeros, or a supplier that throws) no client can use encryption: it is closed without
+ * an answer. When the server ends a connection it shuts down its own side first and reads what
+ * the client still sends for up to 200 ms, so that a reject frame is not lost to a reset.
  *
  * A server built without a state source lists no entities and pushes no state. The timeouts are
  * per read, so a client that sends one byte at a time can hold a slot; with 4 slots and a local
@@ -48,6 +63,7 @@ import java.util.Map;
  * id, is ignored. A command message that cannot be decoded closes the connection. A target port
  * that is not a whole number from 1 to 65535 is refused. When the setting changes, the state
  * thread closes every client, so that Home Assistant connects again and reads the new list.
+ * disconnectClients() does the same for a change of the key.
  */
 public final class EsphomeServer {
     public static final String ESPHOME_VERSION = "2026.11.3";
@@ -63,6 +79,8 @@ public final class EsphomeServer {
     public static final int STATE_TICK_MS = 1000;
     /** The least time between two presses of the same button that go through. */
     public static final long BUTTON_INTERVAL_MS = 30000L;
+    private static final int PLAIN_INDICATOR = 0;
+    private static final int NOISE_KEY_SIZE = 32;
     private static final int DRAIN_TIMEOUT_MS = 200;
     private static final int DRAIN_LIMIT_BYTES = 64 * 1024;
 
@@ -80,6 +98,7 @@ public final class EsphomeServer {
     private int idleTimeoutMs = IDLE_TIMEOUT_MS;
     private int tickMs = STATE_TICK_MS;
     private long buttonIntervalMs = BUTTON_INTERVAL_MS;
+    private Supplier<byte[]> noiseKey;
 
     private final Object lock = new Object();
     private final List<Client> clients = new ArrayList<>();
@@ -106,6 +125,17 @@ public final class EsphomeServer {
         this.log = log == null ? EsphomeLog.NONE : log;
         this.source = source;
         this.reader = source == null ? null : new StateReader(source);
+    }
+
+    /**
+     * Lets clients use encryption, with the key the supplier gives. The supplier must return a
+     * new array of 32 bytes each time it is called (the server wipes it) and may return null when
+     * there is no key. Without a supplier no client can use encryption, and the hello says so.
+     * Call before start().
+     */
+    public EsphomeServer withNoiseKey(Supplier<byte[]> key) {
+        this.noiseKey = key;
+        return this;
     }
 
     /** For the tests: another port range. Call before start(). */
@@ -239,6 +269,11 @@ public final class EsphomeServer {
         }
     }
 
+    /** Closes every connected client and keeps listening. Used when the key changes. */
+    public void disconnectClients() {
+        closeClients();
+    }
+
     private boolean isStopped() {
         synchronized (lock) {
             return stopped;
@@ -255,6 +290,35 @@ public final class EsphomeServer {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** A new copy of a usable key, or null. The caller wipes it. */
+    private byte[] usableNoiseKey() {
+        Supplier<byte[]> supplier = noiseKey;
+        if (supplier == null) {
+            return null;
+        }
+        byte[] key;
+        try {
+            key = supplier.get();
+        } catch (Throwable t) {
+            return null;
+        }
+        if (key == null) {
+            return null;
+        }
+        boolean zero = true;
+        for (byte b : key) {
+            if (b != 0) {
+                zero = false;
+                break;
+            }
+        }
+        if (key.length != NOISE_KEY_SIZE || zero) {
+            Arrays.fill(key, (byte) 0);
+            return null;
+        }
+        return key;
     }
 
     private static ServerSocket bind(int port) throws IOException {
@@ -299,11 +363,6 @@ public final class EsphomeServer {
     }
 
     private void admit(Socket socket) {
-        if (!allowPlaintext) {
-            log.info("Refused a connection: this build takes encrypted connections only");
-            closeQuietly(socket);
-            return;
-        }
         Client client = new Client(socket);
         boolean accepted;
         synchronized (lock) {
@@ -492,10 +551,10 @@ public final class EsphomeServer {
 
     private final class Client implements Runnable {
         private final Socket socket;
-        private final Object writeLock = new Object();
         private final Object stateLock = new Object();
         private final Map<Integer, byte[]> lastSent = new HashMap<>();
         private volatile boolean subscribed;
+        private volatile FrameChannel channel;
         private OutputStream out;
 
         Client(Socket socket) {
@@ -510,11 +569,18 @@ public final class EsphomeServer {
             try {
                 socket.setTcpNoDelay(true);
                 socket.setSoTimeout(handshakeTimeoutMs);
-                InputStream in = new BufferedInputStream(socket.getInputStream(), 1024);
+                PushbackInputStream in =
+                        new PushbackInputStream(new BufferedInputStream(socket.getInputStream(), 1024), 1);
                 out = socket.getOutputStream();
-                serve(in);
+                FrameChannel opened = open(in);
+                if (opened != null) {
+                    channel = opened;
+                    serve(opened);
+                }
             } catch (ProtocolException e) {
                 log.info("Closed a client: " + e.getMessage());
+            } catch (NoiseException e) {
+                log.info("Closed a client: an encrypted frame was not valid");
             } catch (IOException e) {
                 log.info("Closed a client (" + e.getClass().getSimpleName() + ")");
             } catch (RuntimeException e) {
@@ -528,10 +594,10 @@ public final class EsphomeServer {
         }
 
         /**
-         * Shuts down this side so that what was written is delivered, reads what the client still
-         * sends for up to 200 ms (and at most 64 KiB), then closes. Closing a socket that has
-         * unread data sends a reset, which can discard what was written. When the server is
-         * stopping, the socket is already closed and this ends at once.
+         * Shuts down this side so that what was written (a reject frame) is delivered, reads what
+         * the client still sends for up to 200 ms (and at most 64 KiB), then closes. Closing a
+         * socket that has unread data sends a reset, which can discard what was written. When the
+         * server is stopping, the socket is already closed and this ends at once.
          */
         private void drainAndClose() {
             try {
@@ -559,10 +625,96 @@ public final class EsphomeServer {
             }
         }
 
-        private void serve(InputStream in) throws IOException {
+        /**
+         * Reads the first byte, which says whether the client talks in plaintext or encrypted, and
+         * returns the channel for it. Returns null when the client was refused or ended the
+         * connection.
+         */
+        private FrameChannel open(PushbackInputStream in) throws IOException {
+            int first = in.read();
+            if (first < 0) {
+                return null;
+            }
+            in.unread(first);
+            if (first == PLAIN_INDICATOR) {
+                if (allowPlaintext) {
+                    return new PlainChannel(in, out);
+                }
+                writeRaw(NoiseFrames.rejectFrame(NoiseReject.BAD_INDICATOR));
+                log.info("Closed a client: it did not use encryption");
+                return null;
+            }
+            if (first == NoiseFrames.INDICATOR) {
+                return negotiateNoise(in);
+            }
+            log.info("Closed a client: it did not start with a frame");
+            return null;
+        }
+
+        /**
+         * The ESPHome handshake: the client hello (its contents are only kept for the prologue),
+         * the server hello, the client's handshake message, the reply, and the transport ciphers.
+         * A failure that ESPHome answers is answered with the same reject frame, then the
+         * connection is closed.
+         */
+        private FrameChannel negotiateNoise(InputStream in) throws IOException {
+            byte[] key = usableNoiseKey();
+            if (key == null) {
+                log.info("Closed a client: encryption is not set up");
+                return null;
+            }
+            NoiseFrameReader frames = new NoiseFrameReader(in);
+            try {
+                byte[] hello = frames.read(NoiseFrames.MAX_HANDSHAKE_PAYLOAD, NoiseReject.BAD_LENGTH);
+                if (hello == null) {
+                    return null;
+                }
+                writeRaw(NoiseFrames.frame(NoiseFrames.serverHello(identity.name, identity.mac)));
+                NoiseResponder responder = new NoiseResponder(key, NoiseFrames.prologue(hello));
+                byte[] message = frames.read(NoiseFrames.MAX_HANDSHAKE_PAYLOAD, NoiseReject.BAD_LENGTH);
+                if (message == null) {
+                    return null;
+                }
+                if (message.length == 0) {
+                    throw new NoiseException("The handshake message is empty", NoiseReject.EMPTY);
+                }
+                if (message[0] != NoiseFrames.HANDSHAKE_OK) {
+                    throw new NoiseException("The handshake status byte is not 0", NoiseReject.BAD_STATUS);
+                }
+                responder.readMessage(Arrays.copyOfRange(message, 1, message.length));
+                byte[] reply = responder.writeMessage();
+                byte[] payload = new byte[1 + reply.length];
+                payload[0] = (byte) NoiseFrames.HANDSHAKE_OK;
+                System.arraycopy(reply, 0, payload, 1, reply.length);
+                writeRaw(NoiseFrames.frame(payload));
+                return new NoiseChannel(frames, out, responder.split());
+            } catch (NoiseException e) {
+                if (e.getRejectReason() != null) {
+                    writeRaw(NoiseFrames.rejectFrame(e.getRejectReason()));
+                }
+                log.info("Closed a client: the encryption handshake failed");
+                return null;
+            } finally {
+                Arrays.fill(key, (byte) 0);
+            }
+        }
+
+        /** A reject is a help for the client; if it cannot be sent, the connection ends anyway. */
+        private void writeRaw(byte[] bytes) {
+            try {
+                synchronized (out) {
+                    out.write(bytes);
+                    out.flush();
+                }
+            } catch (IOException e) {
+                // nothing to do
+            }
+        }
+
+        private void serve(FrameChannel channel) throws IOException {
             boolean greeted = false;
             while (true) {
-                PlainFrames.Frame frame = PlainFrames.read(in);
+                PlainFrames.Frame frame = channel.read();
                 if (frame == null) {
                     return;
                 }
@@ -658,11 +810,11 @@ public final class EsphomeServer {
         }
 
         private void send(Message message) throws IOException {
-            byte[] frame = PlainFrames.encode(message.id(), message.encode());
-            synchronized (writeLock) {
-                out.write(frame);
-                out.flush();
+            FrameChannel current = channel;
+            if (current == null) {
+                throw new IOException("the connection is not open");
             }
+            current.write(message.id(), message.encode());
         }
 
         private Messages.DeviceInfoResponse deviceInfo() {
@@ -673,7 +825,7 @@ public final class EsphomeServer {
                     .model(details.model)
                     .manufacturer(details.manufacturer)
                     .friendlyName(details.friendlyName)
-                    .apiEncryptionSupported(false)
+                    .apiEncryptionSupported(noiseKey != null)
                     .build();
         }
     }
