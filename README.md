@@ -1,6 +1,8 @@
 <div align="center">
   
-# 🔧 adb-auto-enable
+ <img src="logo_small.png" alt="" height="160" align="middle"> 
+ 
+# adb-auto-enable
 
 [![GitHub stars](https://img.shields.io/github/stars/mouldybread/adb-auto-enable.svg?style=social)](https://github.com/mouldybread/adb-auto-enable)
 [![GitHub release](https://img.shields.io/github/v/release/mouldybread/adb-auto-enable?style=flat-square)](https://github.com/mouldybread/adb-auto-enable/releases)
