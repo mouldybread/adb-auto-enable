@@ -14,12 +14,15 @@ import java.util.Arrays;
 /**
  * Connects the service to the ESPHome classes. The service calls sync() when it starts and stop()
  * when it ends. With the feature off, sync() reads one boolean and nothing else happens: no
- * thread, no socket. With it on, the supervisor starts on its own thread, and the identity and
- * the encryption key are made there too, so no disk write happens on the caller's thread.
- * Nothing here throws.
+ * thread, no socket, no mDNS record. With it on, the supervisor starts on its own thread, and the
+ * identity and the encryption key are made there too, so no disk write happens on the caller's
+ * thread. Nothing here throws.
  *
  * The server takes encrypted connections with the stored key. Plaintext connections are served
  * only by a debuggable build.
+ *
+ * The mDNS record is made by MdnsBridge when the server is up, with the port really bound, and is
+ * taken off when the server is gone, when the feature is turned off and when the service stops.
  */
 public final class EsphomeHost {
     private static final String TAG = "ADBAutoEnable";
@@ -27,7 +30,9 @@ public final class EsphomeHost {
 
     private final Context context;
     private final SharedPreferences prefs;
+    private final MdnsBridge mdns = new MdnsBridge(this::createAdvertiser);
     private EsphomeSupervisor supervisor;
+    private MdnsBridge.Link link;
 
     public EsphomeHost(Context context, SharedPreferences prefs) {
         this.context = context;
@@ -39,7 +44,9 @@ public final class EsphomeHost {
         try {
             boolean enabled = EsphomeSettings.isEnabled(prefs);
             if (enabled && supervisor == null) {
-                supervisor = new EsphomeSupervisor(this::createServer, new AndroidLog());
+                link = mdns.attach();
+                supervisor = new EsphomeSupervisor(this::createServer, new AndroidLog())
+                        .withListener(link);
                 supervisor.start();
             } else if (!enabled && supervisor != null) {
                 stopInBackground();
@@ -59,11 +66,28 @@ public final class EsphomeHost {
         }
     }
 
-    /** Stopping waits for the threads, so it never happens on the caller's thread. */
+    /**
+     * Stopping waits for the threads, so it never happens on the caller's thread. The link is
+     * detached first, so that a late call of this supervisor cannot touch the record of a newer
+     * one; the record is taken off at the end unless a newer supervisor has already started.
+     */
     private void stopInBackground() {
         final EsphomeSupervisor old = supervisor;
+        final MdnsBridge.Link oldLink = link;
         supervisor = null;
-        Thread thread = new Thread(old::stop, "esphome-stop");
+        link = null;
+        Thread thread = new Thread(() -> {
+            try {
+                mdns.detach(oldLink);
+                old.stop();
+            } finally {
+                try {
+                    mdns.settle();
+                } catch (Throwable t) {
+                    Log.e(TAG, "The mDNS record could not be removed (" + t.getClass().getSimpleName() + ")");
+                }
+            }
+        }, "esphome-stop");
         thread.setDaemon(true);
         thread.start();
     }
@@ -80,6 +104,17 @@ public final class EsphomeHost {
         return new EsphomeServer(identity, details, debuggable, new AndroidLog(),
                 new PrefsAdbStateSource(context, prefs))
                 .withNoiseKey(keys::key);
+    }
+
+    /**
+     * Called once, on the supervisor thread, when the first server is up. The identity was made by
+     * createServer a moment before, so this only reads it.
+     */
+    private ServiceAdvertiser createAdvertiser() {
+        EsphomeIdentity identity =
+                EsphomeIdentity.loadOrCreate(new PrefsIdentityStore(prefs), new SecureRandom());
+        DeviceDetails details = new DeviceDetails(Build.MODEL, Build.MANUFACTURER, FRIENDLY_NAME);
+        return new EsphomeMdns(context, identity, details.friendlyName, new AndroidLog());
     }
 
     private static final class AndroidLog implements EsphomeLog {

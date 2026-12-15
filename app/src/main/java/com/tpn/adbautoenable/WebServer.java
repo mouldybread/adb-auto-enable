@@ -9,6 +9,7 @@ import fi.iki.elonen.NanoHTTPD;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -317,24 +318,38 @@ public class WebServer extends NanoHTTPD {
             prefs.edit().putBoolean("web_server_enabled", enable).apply();
             Log.i(TAG, "Web API: Web server enabled set to " + enable);
 
-            if (!enable) {
-                // Stop server on a background thread after a brief delay so response finishes sending
-                new Thread(() -> {
-                    try {
-                        Thread.sleep(500);
-                        stop();
-                        Log.i(TAG, "WebServer stopped via API request");
-                    } catch (Exception e) {
-                        Log.e(TAG, "Error stopping web server", e);
-                    }
-                }).start();
-            }
-
-            return jsonResponse(Response.Status.OK,
+            Response response = jsonResponse(Response.Status.OK,
                     ApiJson.success("Web server " + (enable ? "enabled" : "disabled (will stop shortly)")));
+            if (!enable) {
+                // Stop only after the response was written and its body stream closed.
+                final InputStream body = response.getData();
+                response.setData(new FilterInputStream(body) {
+                    @Override
+                    public void close() throws IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            scheduleStop();
+                        }
+                    }
+                });
+            }
+            return response;
         } catch (Exception e) {
             return internalError("Toggle web server error", e);
         }
+    }
+
+    private void scheduleStop() {
+        new Thread(() -> {
+            try {
+                Thread.sleep(250); // let the socket flush; the connection thread must not stop its own server
+                stop();
+                Log.i(TAG, "WebServer stopped via API request");
+            } catch (Exception e) {
+                Log.e(TAG, "Error stopping web server", e);
+            }
+        }).start();
     }
 
     private Response handleToggleSwitchPort(IHTTPSession session) {
