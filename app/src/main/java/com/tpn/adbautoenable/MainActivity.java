@@ -86,12 +86,13 @@ public class MainActivity extends Activity {
         titleText.setGravity(Gravity.CENTER_HORIZONTAL);
         titleText.setPadding(0, 0, 0, 20);
 
-        // The address of the web interface, centred under the app name
+        // The address of the web interface, centred under the app name. The server speaks
+        // HTTPS only.
         TextView urlText = new TextView(this);
         urlText.setTextSize(20);
         urlText.setTextColor(0xFF2196F3);
         urlText.setGravity(Gravity.CENTER_HORIZONTAL);
-        urlText.setText("http://" + getLocalIpAddress() + ":" + WEB_PORT);
+        urlText.setText("https://" + getLocalIpAddress() + ":" + WEB_PORT);
 
         // Access code needed to open the web interface or call the API: one centred line, with
         // the button to replace it on its own centred line below
