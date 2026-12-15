@@ -25,8 +25,8 @@ final class PlatformX25519 implements X25519.Impl {
                 factory.generatePublic(new XECPublicKeySpec(NamedParameterSpec.X25519, decodeU(point)));
         KeyAgreement agreement = KeyAgreement.getInstance("XDH");
         agreement.init(privateKey);
-        agreement.doPhase(publicKey, true);
         try {
+            agreement.doPhase(publicKey, true);
             return agreement.generateSecret();
         } catch (IllegalStateException | InvalidKeyException e) {
             // The platform refuses a point of low order; the arithmetic gives zeros.
