@@ -73,13 +73,14 @@ final class RequestGuard {
     /**
      * True when the request comes from this server's own pages. Browsers send Origin on every
      * cross-site POST, so Origin wins; Referer is the fallback. A request with neither header is
-     * not from a browser page, and it still needs the access code.
+     * not from a browser page, and it still needs the access code. The server speaks HTTPS only,
+     * so its own pages are https:// pages.
      */
     static boolean isSameOrigin(String origin, String referer, String hostHeader) {
         if (hostHeader == null) {
             return false;
         }
-        String expected = "http://" + hostHeader.trim().toLowerCase(Locale.ROOT);
+        String expected = "https://" + hostHeader.trim().toLowerCase(Locale.ROOT);
         if (origin != null) {
             return expected.equals(origin.trim().toLowerCase(Locale.ROOT));
         }

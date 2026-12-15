@@ -48,27 +48,28 @@ public class RequestGuardTest {
     @Test
     public void sameOriginAcceptsOnlyThisServer() {
         String host = "192.168.1.50:9093";
-        assertTrue(RequestGuard.isSameOrigin("http://192.168.1.50:9093", null, host));
-        assertFalse(RequestGuard.isSameOrigin("http://evil.example", null, host));
-        assertFalse(RequestGuard.isSameOrigin("https://192.168.1.50:9093", null, host));
+        assertTrue(RequestGuard.isSameOrigin("https://192.168.1.50:9093", null, host));
+        assertFalse(RequestGuard.isSameOrigin("https://evil.example", null, host));
+        assertFalse(RequestGuard.isSameOrigin("http://192.168.1.50:9093", null, host));
         assertFalse(RequestGuard.isSameOrigin("null", null, host));
-        assertFalse(RequestGuard.isSameOrigin("http://192.168.1.50:9093.evil.example", null, host));
+        assertFalse(RequestGuard.isSameOrigin("https://192.168.1.50:9093.evil.example", null, host));
     }
 
     @Test
     public void originWinsOverReferer() {
         String host = "192.168.1.50:9093";
-        assertFalse(RequestGuard.isSameOrigin("http://evil.example", "http://192.168.1.50:9093/", host));
+        assertFalse(RequestGuard.isSameOrigin("https://evil.example", "https://192.168.1.50:9093/", host));
     }
 
     @Test
     public void refererIsUsedWhenThereIsNoOrigin() {
         String host = "192.168.1.50:9093";
-        assertTrue(RequestGuard.isSameOrigin(null, "http://192.168.1.50:9093/", host));
-        assertTrue(RequestGuard.isSameOrigin(null, "http://192.168.1.50:9093/some/page", host));
-        assertFalse(RequestGuard.isSameOrigin(null, "http://evil.example/", host));
-        assertFalse(RequestGuard.isSameOrigin(null, "http://192.168.1.50:9093@evil.example/", host));
-        assertFalse(RequestGuard.isSameOrigin(null, "http://192.168.1.50:9093.evil.example/", host));
+        assertTrue(RequestGuard.isSameOrigin(null, "https://192.168.1.50:9093/", host));
+        assertTrue(RequestGuard.isSameOrigin(null, "https://192.168.1.50:9093/some/page", host));
+        assertFalse(RequestGuard.isSameOrigin(null, "https://evil.example/", host));
+        assertFalse(RequestGuard.isSameOrigin(null, "https://192.168.1.50:9093@evil.example/", host));
+        assertFalse(RequestGuard.isSameOrigin(null, "https://192.168.1.50:9093.evil.example/", host));
+        assertFalse(RequestGuard.isSameOrigin(null, "http://192.168.1.50:9093/", host));
     }
 
     @Test
