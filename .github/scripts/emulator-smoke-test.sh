@@ -65,7 +65,7 @@ service_stopped() { ! service_running; }
 # "Access code required" message shows that the server is up and the access check is in place.
 web_up() {
   local out
-  out="$(curl -sS --max-time 3 "http://127.0.0.1:${PORT}/api/status")"
+  out="$(curl -ksS --max-time 3 "https://127.0.0.1:${PORT}/api/status")"
   grep -q 'Access code required' <<< "$out"
 }
 web_down() { ! web_up; }
@@ -190,13 +190,13 @@ if wifi_write_denied; then
 fi
 
 step "Check the access code"
-HTTP_NO_CODE="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/status")"
+HTTP_NO_CODE="$(curl -ksS --max-time 3 -o /dev/null -w '%{http_code}' "https://127.0.0.1:${PORT}/api/status")"
 [[ "$HTTP_NO_CODE" == "401" ]] || fail "/api/status without a code returned ${HTTP_NO_CODE}, expected 401"
-HTTP_BAD_CODE="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -H 'X-Access-Code: abcdef' "http://127.0.0.1:${PORT}/api/status")"
+HTTP_BAD_CODE="$(curl -ksS --max-time 3 -o /dev/null -w '%{http_code}' -H 'X-Access-Code: abcdef' "https://127.0.0.1:${PORT}/api/status")"
 [[ "$HTTP_BAD_CODE" == "401" ]] || fail "/api/status with a wrong code returned ${HTTP_BAD_CODE}, expected 401"
 echo "ok: requests without the right code are refused"
 if ACCESS_CODE="$(read_access_code)"; then
-  AUTH_OUT="$(curl -sS --max-time 3 -H "X-Access-Code: ${ACCESS_CODE}" "http://127.0.0.1:${PORT}/api/status")"
+  AUTH_OUT="$(curl -ksS --max-time 3 -H "X-Access-Code: ${ACCESS_CODE}" "https://127.0.0.1:${PORT}/api/status")"
   grep -q '"lastStatus"' <<< "$AUTH_OUT" || fail "/api/status with the right code did not return the status (got: ${AUTH_OUT})"
   echo "ok: the access code opens /api/status"
 else
