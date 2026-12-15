@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -47,6 +48,15 @@ public class MdnsBridgeTest {
     @After public void tearDown() {
         if (supervisor != null) {
             supervisor.stop();
+        }
+    }
+
+    /** The first port of a free range of three. The factory of the supervisor cannot throw an IOException. */
+    private static int freeBase() {
+        try {
+            return EsphomeTestSupport.freeRange(3);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -110,7 +120,7 @@ public class MdnsBridgeTest {
         MdnsBridge.Link link = bridge.attach();
         supervisor = new EsphomeSupervisor(
                 () -> new EsphomeServer(IDENTITY, DETAILS, true, EsphomeLog.NONE)
-                        .withPorts(EsphomeTestSupport.freeRange(3), 3),
+                        .withPorts(freeBase(), 3),
                 new long[] {50}, 60000, EsphomeLog.NONE).withListener(link);
         supervisor.start();
         waitUntil(() -> !advertiser.snapshot().isEmpty());
@@ -127,7 +137,7 @@ public class MdnsBridgeTest {
         MdnsBridge.Link link = bridge.attach();
         supervisor = new EsphomeSupervisor(
                 () -> new EsphomeServer(IDENTITY, DETAILS, true, EsphomeLog.NONE)
-                        .withPorts(EsphomeTestSupport.freeRange(3), 3),
+                        .withPorts(freeBase(), 3),
                 new long[] {50}, 100, EsphomeLog.NONE).withListener(link);
         supervisor.start();
         waitUntil(() -> !advertiser.snapshot().isEmpty());

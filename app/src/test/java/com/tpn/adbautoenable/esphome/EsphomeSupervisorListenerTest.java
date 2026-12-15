@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -42,9 +43,18 @@ public class EsphomeSupervisorListenerTest {
         }
     }
 
+    /** The first port of a free range of three. The factory of the supervisor cannot throw an IOException. */
+    private static int freeBase() {
+        try {
+            return EsphomeTestSupport.freeRange(3);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static EsphomeSupervisor.ServerFactory factory() {
         return () -> new EsphomeServer(IDENTITY, DETAILS, true, EsphomeLog.NONE)
-                .withPorts(EsphomeTestSupport.freeRange(3), 3);
+                .withPorts(freeBase(), 3);
     }
 
     private static long count(List<String> events, String prefix) {
