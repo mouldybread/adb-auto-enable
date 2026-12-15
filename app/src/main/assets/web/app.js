@@ -7,6 +7,8 @@
         let logsScrollToEnd = true;
         let webServerArmed = false;
         let webServerArmTimer = null;
+        let resetArmed = false;
+        let resetArmTimer = null;
         
         // Icons come from the sprite at the top of index.html. They are drawn in the text colour.
         function icon(name) {
@@ -617,29 +619,52 @@
                 .catch(e => showResult('Download failed: ' + e.message, false));
         }
         
+        // Putting the Reset Pairing button back to normal. The button keeps its hidden class, so
+        // only the colour class and the label change.
+        function disarmReset() {
+            resetArmed = false;
+            clearTimeout(resetArmTimer);
+            resetArmTimer = null;
+            const button = document.getElementById('reset-pairing-button');
+            button.classList.remove('warning');
+            button.classList.add('danger');
+            button.innerHTML = icon('reset') + 'Reset Pairing';
+        }
+        
+        // Resetting pairing takes two presses within three seconds, the same as disabling the web
+        // interface, so a stray tap cannot throw the pairing away. No dialog box.
         function resetPairing() {
-            if (confirm('Are you sure you want to reset pairing? You will need to pair again.')) {
-                showActivity('Resetting pairing credentials...');
-                fetch('/api/reset', {
-                    method: 'POST'
-                })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success) {
-                        showResult(data.message, true);
-                        clearPairResult();
-                        document.getElementById('pair-code').value = '';
-                        document.getElementById('pair-port').value = '';
-                        updatePairButton();
-                        setTimeout(refreshStatus, 3000);
-                    } else {
-                        showResult('Reset failed: ' + (data.error || 'Unknown error'), false);
-                    }
-                })
-                .catch(e => {
-                    showResult('Error: ' + e.message, false);
-                });
+            const button = document.getElementById('reset-pairing-button');
+            if (!resetArmed) {
+                resetArmed = true;
+                button.classList.remove('danger');
+                button.classList.add('warning');
+                button.innerHTML = icon('reset') + 'Press again';
+                resetArmTimer = setTimeout(disarmReset, 3000);
+                return;
             }
+            disarmReset();
+            
+            showActivity('Resetting pairing credentials...');
+            fetch('/api/reset', {
+                method: 'POST'
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    showResult(data.message, true);
+                    clearPairResult();
+                    document.getElementById('pair-code').value = '';
+                    document.getElementById('pair-port').value = '';
+                    updatePairButton();
+                    setTimeout(refreshStatus, 3000);
+                } else {
+                    showResult('Reset failed: ' + (data.error || 'Unknown error'), false);
+                }
+            })
+            .catch(e => {
+                showResult('Error: ' + e.message, false);
+            });
         }
         
         function pairDevice() {
