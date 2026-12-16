@@ -1,0 +1,86 @@
+name: GUI snapshot
+
+# Draws the web interface in dark mode with example data (scripts/ci/gui-snapshot.js) and opens a
+# pull request that updates docs/images/web-interface.png.
+#
+# It runs when a version tag is pushed (the same tags as the release build), and by hand (Actions,
+# GUI snapshot, Run workflow, then pick the branch or tag). If the picture did not change, nothing
+# happens. If it did, the new picture goes to the branch docs/gui-snapshot and a pull request is
+# opened (or the open one is updated). A tag run opens it into main. A manual run opens it into the
+# branch it was started on. main is protected, so the picture is never pushed to it directly.
+# Merging that pull request only changes docs/images, so it does not start another run.
+#
+# Needs the repository setting: Settings, Actions, General, Workflow permissions, "Allow GitHub
+# Actions to create and approve pull requests". No secrets are used. Commits and pull requests made
+# with the run's own token do not start other workflows, so the checks on the picture pull request
+# do not run by themselves.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+*'
+  workflow_dispatch:
+
+concurrency:
+  group: gui-snapshot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    name: Draw the web interface and open a pull request
+    if: github.ref_name != 'docs/gui-snapshot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job with write access: it pushes one branch and opens one pull request.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # The credentials stay in the checkout because the last step pushes.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Playwright is installed for this run only. The version is pinned here and in the script header.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+
+      - name: Draw the web interface
+        run: node scripts/ci/gui-snapshot.js
+
+      - name: Upload the picture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-interface
+          path: docs/images/web-interface.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Open or update the picture pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
+          SOURCE: ${{ github.ref_name }}
+        run: |
+          git add docs/images/web-interface.png
+          if git diff --cached --quiet; then
+            echo "The picture did not change. Nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B docs/gui-snapshot
+          git commit -m "docs: update the web interface picture"
+          git push --force origin docs/gui-snapshot
+          open=$(gh pr list --head docs/gui-snapshot --base "$BASE" --state open --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh pr create --base "$BASE" --head docs/gui-snapshot \
+              --title "docs: update the web interface picture" \
+              --body "Made by the GUI snapshot workflow from the web interface at ${SOURCE} (${GITHUB_SHA::7}). Only docs/images/web-interface.png changes."
+          else
+            echo "A pull request for docs/gui-snapshot is already open. Its picture is updated."
+          fi
