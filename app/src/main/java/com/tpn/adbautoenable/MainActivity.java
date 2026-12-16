@@ -3,20 +3,12 @@ package com.tpn.adbautoenable;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipDescription;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.PersistableBundle;
-import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -25,32 +17,20 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import com.tpn.adbautoenable.esphome.EsphomeSettings;
 
 public class MainActivity extends Activity {
 
-    private static final String TAG = "ADBAutoEnable";
     private static final int WEB_PORT = 9093;
     private static final String PREFS_NAME = "ADBAutoEnablePrefs";
     private static final String KEY_WEB_SERVER_ENABLED = "web_server_enabled";
     private static final String KEY_SWITCH_PORT_ENABLED = "switch_port_enabled";
-    private static final long KEY_SHOW_MS = 60000;
-    private static final String KEY_HIDDEN_LINE = "Key: \u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
 
     private SharedPreferences prefs;
     private Switch webServerSwitch;
     private Switch switchPortSwitch;
     private Switch esphomeSwitch;
-    private LinearLayout esphomeKeyBox;
-    private TextView esphomeKeyText;
-    private Button esphomeShowButton;
-
-    // The key is shown for at most 60 seconds, and never kept: it is read when asked for.
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable hideKeyTask = this::hideKey;
-    private boolean keyShown;
 
     // True while the switches are set from the stored values, so that does not count as a tap.
     private boolean updatingSwitches;
@@ -168,7 +148,8 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_SWITCH_PORT_ENABLED, isChecked).apply();
         });
 
-        // Native On-Device Toggle Switch for Home Assistant (ESPHome), off by default
+        // Native On-Device Toggle Switch for Home Assistant (ESPHome), off by default. The key
+        // is shown on the web page only.
         esphomeSwitch = new Switch(this);
         esphomeSwitch.setTextSize(16);
         esphomeSwitch.setText("\nHome Assistant (ESPHome)");
@@ -180,56 +161,8 @@ public class MainActivity extends Activity {
                 return;
             }
             EsphomeSettings.setEnabled(prefs, isChecked);
-            if (!isChecked) {
-                hideKey();
-            }
-            updateEsphomeKeyBox();
             applyServiceState();
         });
-
-        // The key for Home Assistant: hidden until asked for, then shown for 60 seconds
-        esphomeKeyText = new TextView(this);
-        esphomeKeyText.setTextSize(14);
-        esphomeKeyText.setTypeface(Typeface.MONOSPACE);
-        esphomeKeyText.setGravity(Gravity.CENTER_HORIZONTAL);
-        esphomeKeyText.setPadding(0, 10, 0, 10);
-        esphomeKeyText.setText(KEY_HIDDEN_LINE);
-
-        esphomeShowButton = new Button(this);
-        esphomeShowButton.setText("Show key");
-        esphomeShowButton.setOnClickListener(v -> {
-            if (keyShown) {
-                hideKey();
-            } else {
-                showKey();
-            }
-        });
-
-        Button copyKeyButton = new Button(this);
-        copyKeyButton.setText("Copy key");
-        copyKeyButton.setOnClickListener(v -> copyKey());
-
-        Button regenerateKeyButton = new Button(this);
-        regenerateKeyButton.setText("Regenerate key");
-        regenerateKeyButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Generate a new key?")
-                .setMessage("Home Assistant needs the new key. Connected clients are disconnected.")
-                .setPositiveButton("Generate", (dialog, which) -> regenerateKey())
-                .setNegativeButton("Cancel", null)
-                .show());
-
-        LinearLayout keyButtons = new LinearLayout(this);
-        keyButtons.setOrientation(LinearLayout.HORIZONTAL);
-        keyButtons.setGravity(Gravity.CENTER_HORIZONTAL);
-        keyButtons.addView(esphomeShowButton);
-        keyButtons.addView(copyKeyButton);
-        keyButtons.addView(regenerateKeyButton);
-
-        esphomeKeyBox = new LinearLayout(this);
-        esphomeKeyBox.setOrientation(LinearLayout.VERTICAL);
-        esphomeKeyBox.addView(esphomeKeyText);
-        esphomeKeyBox.addView(keyButtons);
-        updateEsphomeKeyBox();
 
         layout.addView(logo);
         layout.addView(titleText);
@@ -239,7 +172,6 @@ public class MainActivity extends Activity {
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
         layout.addView(esphomeSwitch);
-        layout.addView(esphomeKeyBox);
 
         // Scrollable, so nothing is cut off on small or low-resolution screens
         ScrollView scrollView = new ScrollView(this);
@@ -263,82 +195,6 @@ public class MainActivity extends Activity {
         } else {
             stopService(serviceIntent);
         }
-    }
-
-    private void updateEsphomeKeyBox() {
-        esphomeKeyBox.setVisibility(EsphomeSettings.isEnabled(prefs)
-                ? android.view.View.VISIBLE : android.view.View.GONE);
-    }
-
-    // ---- The ESPHome key ----------------------------------------------------------------
-    // Reading the key can write to the disk (the first time), so it runs off the main thread.
-
-    private void showKey() {
-        new Thread(() -> {
-            final String key;
-            try {
-                key = EsphomeWebApi.keyText(this);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "The ESPHome key could not be read (" + e.getClass().getSimpleName() + ")");
-                return;
-            }
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                keyShown = true;
-                esphomeKeyText.setText("Key: " + key);
-                esphomeShowButton.setText("Hide key");
-                handler.removeCallbacks(hideKeyTask);
-                handler.postDelayed(hideKeyTask, KEY_SHOW_MS);
-            });
-        }, "esphome-key-show").start();
-    }
-
-    private void hideKey() {
-        keyShown = false;
-        handler.removeCallbacks(hideKeyTask);
-        if (esphomeKeyText != null) {
-            esphomeKeyText.setText(KEY_HIDDEN_LINE);
-        }
-        if (esphomeShowButton != null) {
-            esphomeShowButton.setText("Show key");
-        }
-    }
-
-    private void copyKey() {
-        new Thread(() -> {
-            final String key;
-            try {
-                key = EsphomeWebApi.keyText(this);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "The ESPHome key could not be read (" + e.getClass().getSimpleName() + ")");
-                return;
-            }
-            runOnUiThread(() -> {
-                ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (clipboard == null) {
-                    return;
-                }
-                ClipData clip = ClipData.newPlainText("ESPHome key", key);
-                PersistableBundle extras = new PersistableBundle();
-                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
-                clip.getDescription().setExtras(extras);
-                clipboard.setPrimaryClip(clip);
-                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-            });
-        }, "esphome-key-copy").start();
-    }
-
-    private void regenerateKey() {
-        hideKey();
-        new Thread(() -> {
-            try {
-                EsphomeWebApi.regenerateKey(this);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "The ESPHome key could not be regenerated (" + e.getClass().getSimpleName() + ")");
-            }
-        }, "esphome-key-regenerate").start();
     }
 
     /**
@@ -371,8 +227,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
-        // The key is not left on screen when the screen goes away.
-        hideKey();
         super.onStop();
     }
 
@@ -386,10 +240,6 @@ public class MainActivity extends Activity {
         } finally {
             updatingSwitches = false;
         }
-        if (!EsphomeSettings.isEnabled(prefs)) {
-            hideKey();
-        }
-        updateEsphomeKeyBox();
     }
 
     private static String formatCode(String code) {
