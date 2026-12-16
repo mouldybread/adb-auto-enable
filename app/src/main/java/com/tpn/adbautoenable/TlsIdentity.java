@@ -81,7 +81,9 @@ final class TlsIdentity {
      * The socket factory for the web server. Uses the stored certificate when it still names
      * every address of the device, and makes and stores a new one otherwise.
      */
-    static SSLServerSocketFactory serverSocketFactory(SharedPreferences prefs, Collection<String> hostnames)
+    // Synchronized: the web server starts on its own thread, and two starts at once must not both
+    // find no certificate and each make and store a different one.
+    static synchronized SSLServerSocketFactory serverSocketFactory(SharedPreferences prefs, Collection<String> hostnames)
             throws GeneralSecurityException, IOException, OperatorCreationException {
         Identity identity = load(prefs);
         if (identity == null || !isUsable(identity.certificate, hostnames)) {

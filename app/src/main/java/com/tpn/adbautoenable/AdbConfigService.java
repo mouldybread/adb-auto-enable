@@ -15,6 +15,11 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
+import com.tpn.adbautoenable.esphome.EsphomeHost;
+import com.tpn.adbautoenable.esphome.PrefsRunStore;
+import com.tpn.adbautoenable.esphome.RunReason;
+import com.tpn.adbautoenable.esphome.RunRecorder;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -37,9 +42,14 @@ public class AdbConfigService extends Service {
     private static final long FAILED_ATTEMPT_PORT_WAIT_MS = 5000;
     private static final long FAILED_ATTEMPT_PORT_POLL_MS = 500;
 
-    private WebServer webServer;
+    private volatile WebServer webServer;
+    private final Object webServerLock = new Object();
+    private boolean webServerStarting = false;
+    private boolean webServerDestroyed = false;
     private volatile boolean isConfiguring = false;
     private ReconcileExecutor reconcileExecutor;
+    // Home Assistant (ESPHome). Created on the first service start; does nothing while the feature is off.
+    private EsphomeHost esphomeHost;
     // What the last configureAdb() decided about the secure-settings permission; null before the first.
     private volatile SecureSettingsPolicy.Action lastSecureSettingsAction = null;
 
@@ -194,6 +204,8 @@ public class AdbConfigService extends Service {
                         setPortState(PortState.FAILED);
                         updateStatus("Failed - " + e.getMessage());
                         updateNotification("Web server running - Boot config failed");
+                        recordRun(e instanceof InterruptedException
+                                ? RunReason.INTERRUPTED : RunReason.ERROR);
                     } finally {
                         isConfiguring = false;
                         PortConfigGuard.SHARED.finish();
@@ -202,6 +214,14 @@ public class AdbConfigService extends Service {
                     updateNotification("Web server running on port " + WEB_SERVER_PORT);
                 }).start();
             }
+
+            // Home Assistant (ESPHome): off by default. Off, this reads one boolean and nothing else
+            // runs. On, the server starts on its own thread. It comes after the boot setup thread
+            // has started, so nothing of it can run before the boot setup, and it cannot throw.
+            if (esphomeHost == null) {
+                esphomeHost = new EsphomeHost(this, getPrefs());
+            }
+            esphomeHost.sync();
         } catch (Exception e) {
             Log.e(TAG, "Error in onStartCommand", e);
         }
@@ -253,11 +273,20 @@ public class AdbConfigService extends Service {
             reconcileExecutor.stop();
             reconcileExecutor = null;
         }
+        if (esphomeHost != null) {
+            esphomeHost.stop();
+            esphomeHost = null;
+        }
         super.onDestroy();
         Log.i(TAG, "AdbConfigService onDestroy() called");
 
-        if (webServer != null) {
-            webServer.stop();
+        WebServer running;
+        synchronized (webServerLock) {
+            webServerDestroyed = true;
+            running = webServer;
+        }
+        if (running != null) {
+            running.stop();
             Log.i(TAG, "Web server stopped");
         }
     }
@@ -305,14 +334,41 @@ public class AdbConfigService extends Service {
         }
     }
 
+    // The TLS setup (key and certificate) takes seconds on a TV box, and far longer while it
+    // boots. It runs on its own thread: on the main thread it held up the boot broadcast and the
+    // foreground service start, and the process was killed before the boot setup could run.
     private void startWebServer() {
-        try {
-            webServer = new TlsWebServer(this, WEB_SERVER_PORT);
-            webServer.start();
-            Log.i(TAG, "Web server started on port " + WEB_SERVER_PORT);
-        } catch (IOException e) {
-            Log.e(TAG, "Failed to start web server", e);
+        synchronized (webServerLock) {
+            if (webServerStarting || webServerDestroyed) {
+                return;
+            }
+            webServerStarting = true;
         }
+        new Thread(() -> {
+            WebServer started = null;
+            try {
+                started = new TlsWebServer(this, WEB_SERVER_PORT);
+                started.start();
+                Log.i(TAG, "Web server started on port " + WEB_SERVER_PORT);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to start web server", e);
+                started = null;
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Web server start failed", e);
+                started = null;
+            }
+            boolean keep;
+            synchronized (webServerLock) {
+                keep = started != null && !webServerDestroyed;
+                if (keep) {
+                    webServer = started;
+                }
+                webServerStarting = false;
+            }
+            if (started != null && !keep) {
+                started.stop();
+            }
+        }, "web-server-start").start();
     }
 
     private void waitForWifiConnection() throws InterruptedException {
@@ -356,6 +412,8 @@ public class AdbConfigService extends Service {
     }
 
     private void configureAdbWithRetries() {
+        // Why the latest failed attempt failed; only the code is kept, never the status text.
+        RunReason lastAttemptReason = RunReason.ERROR;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             Log.i(TAG, "Configuration attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
             updateNotification("Attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
@@ -363,10 +421,14 @@ public class AdbConfigService extends Service {
 
             lastSecureSettingsAction = null;
             boolean success = configureAdb();
+            if (!success) {
+                lastAttemptReason = failureReason();
+            }
             if (!success && !SecureSettingsPolicy.retriesCanHelp(lastSecureSettingsAction)) {
                 // configureAdb() has already set the status and the notification.
                 Log.e(TAG, "Not retrying: " + SecureSettingsPolicy.STOP_STATUS);
                 setPortState(PortState.FAILED);
+                recordRun(lastAttemptReason);
                 return;
             }
             if (!success) {
@@ -376,6 +438,7 @@ public class AdbConfigService extends Service {
             }
             if (success) {
                 Log.i(TAG, "Configuration successful on attempt " + attempt);
+                recordRun(isPortSwitchEnabled() ? RunReason.OK : RunReason.OK_PORT_SWITCHING_OFF);
                 return;
             }
 
@@ -387,6 +450,7 @@ public class AdbConfigService extends Service {
                 } catch (InterruptedException e) {
                     Log.e(TAG, "Retry delay interrupted", e);
                     setPortState(PortState.FAILED);
+                    recordRun(RunReason.INTERRUPTED);
                     return;
                 }
             }
@@ -399,6 +463,31 @@ public class AdbConfigService extends Service {
                 getPrefs().getString(KEY_LAST_STATUS, null));
         updateStatus(finalStatus);
         updateNotification(finalStatus);
+        recordRun(lastAttemptReason);
+    }
+
+    /**
+     * The reason the attempt that just failed gave, as a code. The secure-settings stop is known
+     * from the policy decision; every other reason comes from the status line configureAdb()
+     * wrote, and a line that is not a known one is an error. The text is not kept.
+     */
+    private RunReason failureReason() {
+        if (lastSecureSettingsAction == SecureSettingsPolicy.Action.STOP) {
+            return RunReason.PERMISSION_MISSING;
+        }
+        return RunReason.fromFailureStatus(getPrefs().getString(KEY_LAST_STATUS, null));
+    }
+
+    /**
+     * Records the end of a boot setup run for the ESPHome entities. It writes only while the
+     * ESPHome feature is on, and it never throws into the boot path.
+     */
+    private void recordRun(RunReason reason) {
+        try {
+            new RunRecorder(new PrefsRunStore(getPrefs())).record(reason);
+        } catch (Throwable t) {
+            Log.w(TAG, "The boot run could not be recorded (" + t.getClass().getSimpleName() + ")");
+        }
     }
 
     /**
