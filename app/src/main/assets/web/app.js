@@ -165,24 +165,6 @@
                 ' aria-controls="last-status-detail">' + icon(failed ? 'x' : 'check') + (failed ? 'Failed' : 'Success') + '</button>';
         }
         
-        // What the "Last recovery" line says. Only shown with port switching off, where the app
-        // recovers by itself after network changes.
-        function lastRecoveryText(data) {
-            const labels = {
-                healthy: 'Checked, nothing to fix',
-                recovered: 'Wireless debugging restored',
-                refused: 'Android turned wireless debugging off again. Approve this network on the device',
-                exhausted: 'Wireless debugging port not found'
-            };
-            if (!data.lastReconcile) {
-                return 'None yet';
-            }
-            const text = labels[data.lastReconcile] || data.lastReconcile;
-            return data.lastReconcileAt > 0
-                ? text + ' (' + new Date(data.lastReconcileAt).toLocaleString() + ')'
-                : text;
-        }
-        
         function findPort() {
             const button = document.getElementById('find-port-button');
             button.disabled = true;
@@ -277,9 +259,7 @@
                     const saveSwitchBtn = document.getElementById('save-switch-button');
                     saveSwitchBtn.disabled = !switchPortEnabled;
                     saveSwitchBtn.title = switchPortEnabled ? '' : 'Port switching is off. Turn it on to switch the port.';
-                    document.getElementById('find-port-card').classList.toggle('hidden', switchPortEnabled);
                     document.getElementById('find-port-button').classList.toggle('hidden', switchPortEnabled);
-                    document.getElementById('last-recovery').textContent = lastRecoveryText(data);
                 });
         }
         

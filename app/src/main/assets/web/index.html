@@ -110,7 +110,7 @@
             <div id="help-test" class="help-pop hidden" role="note">
                 Runs the full boot configuration sequence now, the same one the app runs at boot. Progress shows in the logs below.
             </div>
-            <button data-action="runTest"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup Now</button>
+            <button data-action="runTest" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Run Setup Now</button>
         </div>
     </div>
     
@@ -141,17 +141,6 @@
             <button data-action="saveTargetPort" class="secondary"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save Port</button>
             <button id="save-switch-button" data-action="saveAndSwitchPort" class="accent"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save &amp; Switch</button>
             <button id="switch-now-button" data-action="switchPort" class="hidden"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg>Switch Now</button>
-        </div>
-    </div>
-    
-    <div class="card hidden" id="find-port-card">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Automatic Recovery<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-recovery" aria-expanded="false" aria-controls="help-recovery" aria-label="Help: Automatic Recovery">?</button></h2>
-        <div id="help-recovery" class="help-pop hidden" role="note">
-            With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first. Find Port, in the Wireless Debugging Port row of the status box, starts the same check by hand.
-        </div>
-        <div class="status-row">
-            <div class="status-label">Last recovery:</div>
-            <div class="status-value" id="last-recovery">Loading...</div>
         </div>
     </div>
     
