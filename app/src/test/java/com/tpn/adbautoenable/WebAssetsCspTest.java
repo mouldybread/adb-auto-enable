@@ -1,5 +1,6 @@
 package com.tpn.adbautoenable;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -29,6 +30,14 @@ public class WebAssetsCspTest {
 
     private static String read(String path) throws IOException {
         return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+    }
+
+    private static int count(String text, String part) {
+        int found = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) {
+            found++;
+        }
+        return found;
     }
 
     @Test public void pagesHaveNoInlineCode() throws IOException {
@@ -68,5 +77,53 @@ public class WebAssetsCspTest {
         String source = read(WEB_SERVER);
         assertFalse(source.contains("unsafe-inline"));
         assertFalse(source.contains("unsafe-eval"));
+    }
+
+    @Test public void theEsphomeButtonSitsNextToTheThemeButton() throws IOException {
+        String html = read(WEB + "index.html");
+        int theme = html.indexOf("id=\"theme-toggle\"");
+        int esphome = html.indexOf("id=\"esphome-toggle\"");
+        assertTrue("no theme button", theme >= 0);
+        assertTrue("no ESPHome button after the theme button", esphome > theme);
+        assertTrue("the ESPHome button is not the next button",
+                html.indexOf("<button", theme + 1) == html.lastIndexOf("<button", esphome));
+    }
+
+    @Test public void theEsphomeBoxIsHiddenAndAboveTheLogs() throws IOException {
+        String html = read(WEB + "index.html");
+        int box = html.indexOf("<div class=\"card hidden\" id=\"esphome-card\">");
+        int logs = html.indexOf("id=\"logs-card\"");
+        assertTrue("no hidden ESPHome box", box >= 0);
+        assertTrue("the ESPHome box is not above the logs", box < logs);
+    }
+
+    @Test public void theMainPageLoadsTheEsphomeScriptAfterTheAppScript() throws IOException {
+        String html = read(WEB + "index.html");
+        int app = html.indexOf("<script src=\"/app.js\"></script>");
+        int esphome = html.indexOf("<script src=\"/esphome.js\"></script>");
+        assertTrue(app >= 0);
+        assertTrue(esphome > app);
+    }
+
+    @Test public void theEsphomeScriptIsServedOnlyAfterLogin() throws IOException {
+        String source = read(WEB_SERVER);
+        assertEquals("the script must be refused without a session, and served", 2,
+                count(source, "\"/esphome.js\""));
+        assertTrue(source.indexOf("serveAsset(\"web/esphome.js\"") > source.indexOf("authenticate(session)"));
+    }
+
+    @Test public void everyEsphomeRouteIsListed() throws IOException {
+        String source = read(WEB_SERVER);
+        for (String route : new String[] {"/api/esphome/status", "/api/esphome/settings",
+                "/api/esphome/key", "/api/esphome/regenerate-key"}) {
+            assertTrue(route, source.contains("case \"" + route + "\":"));
+        }
+    }
+
+    @Test public void theEsphomeScriptKeepsTheKeyOutOfStorage() throws IOException {
+        String js = read(WEB + "esphome.js");
+        assertFalse(js.contains("sessionStorage"));
+        assertEquals("only the open state may be stored", 1, count(js, "setItem("));
+        assertTrue(js.contains("setItem(OPEN_KEY"));
     }
 }
