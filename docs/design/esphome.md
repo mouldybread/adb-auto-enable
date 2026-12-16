@@ -1,6 +1,6 @@
 # ESPHome integration: design note
 
-Status: CP7. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)', CP6 (the encryption) in 'Encryption (built in CP6)' and CP7 (the mDNS record) in 'Discovery (built in CP7)'. CP5 was dropped.
+Status: CP9. The full plan, with the checkpoints CP0 to CP9, is in the description of the pull request from `feature/esphome-integration` into `main` (#82). Checkpoint branches are named `feature/esphome-integration-cpN-<name>`, are made from `feature/esphome-integration`, and each has its own pull request into it. CP4 (the controls) is described in the section 'Controls (built in CP4)', CP6 (the encryption) in 'Encryption (built in CP6)' and CP7 (the mDNS record) in 'Discovery (built in CP7)'. CP5 was dropped.
 
 ## Goal
 
@@ -210,3 +210,13 @@ The service name is the device name, `adb-auto-enable-` plus 6 hex digits, which
 ## Not supported
 
 ESP-only features (Bluetooth proxy, voice assistant, OTA, log streaming, camera frames, crash reports), acting as an ESPHome client, any entity kind not in the table, reading or setting the key from a client, `add_stream`-like actions that carry secrets.
+
+
+## Found on a real device (CP9)
+
+Read from the logcat of a Chromecast with Google TV on 16 December 2026.
+
+- **The ADB port is a text sensor.** Home Assistant keeps the raw float of a numeric ESPHome sensor (since 2025.7) and shows `5555.0` in views that do not apply the display precision, even with `accuracy_decimals` 0. The object id and key are unchanged. Home Assistant makes a new entity because the type changed, and the old numeric one stays unavailable until it is deleted.
+- **The web server start must not block the main thread.** The TLS setup (key and certificate) held the main thread of `AdbConfigService` for about 46 seconds at boot. The `BOOT_COMPLETED` broadcast then reached `BootReceiver` after the 20-second foreground service allowance had run out, `startForegroundService` threw `ForegroundServiceStartNotAllowedException`, and the uncaught exception killed the process, boot setup thread included. The web server now starts on its own thread, and `BootReceiver` catches the exception.
+- **A busy 6053 was seen in practice.** Stream Viewer held 6053; this app bound 6054 and registered the mDNS record on 6054.
+- **The key is shown only in the web interface.** The key view was removed from the on-device screen at the owner's request. The on-device screen keeps the switch for the feature.
