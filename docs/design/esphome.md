@@ -78,7 +78,7 @@ Keys are the FNV-1 hash of a fixed object id. 'Unavailable' means the value is s
 | `boot_problem` | Boot setup problem | binary sensor, problem | `RunRecorder`; unavailable until a run was recorded | always |
 | `paired` | Paired | binary sensor, diagnostic | `is_paired` | always |
 | `secure_settings` | Secure Settings permission | binary sensor, diagnostic | `WRITE_SECURE_SETTINGS` granted | always |
-| `adb_port` | ADB port | sensor | `CurrentPortResolver`; unavailable when -1 | always |
+| `adb_port` | ADB port | text sensor (a number sensor shows as 5555.0 in Home Assistant) | `CurrentPortResolver`; unavailable when -1 | always |
 | `boot_runs` | Boot setup runs | sensor, diagnostic, total | `RunRecorder` | always |
 | `boot_failures` | Boot setup failures | sensor, diagnostic, total | `RunRecorder` | always |
 | `uptime` | Uptime | sensor, diagnostic | `SystemClock.elapsedRealtime()` | always |

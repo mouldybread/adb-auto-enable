@@ -162,8 +162,8 @@ public class EsphomeEntitiesTest {
         }
         assertEquals(16, types.size());
         assertEquals(5, Collections.frequency(types, MessageIds.LIST_ENTITIES_BINARY_SENSOR_RESPONSE));
-        assertEquals(4, Collections.frequency(types, MessageIds.LIST_ENTITIES_SENSOR_RESPONSE));
-        assertEquals(6, Collections.frequency(types, MessageIds.LIST_ENTITIES_TEXT_SENSOR_RESPONSE));
+        assertEquals(3, Collections.frequency(types, MessageIds.LIST_ENTITIES_SENSOR_RESPONSE));
+        assertEquals(7, Collections.frequency(types, MessageIds.LIST_ENTITIES_TEXT_SENSOR_RESPONSE));
         assertEquals(1, Collections.frequency(types, MessageIds.LIST_ENTITIES_BUTTON_RESPONSE));
         byte[] first = frames.get(0).payload;
         assertEquals(0x0a, first[0]);
@@ -182,7 +182,7 @@ public class EsphomeEntitiesTest {
         assertFalse(states.get(EntityCatalog.BOOT_PROBLEM).flag);
         assertTrue(states.get(EntityCatalog.PAIRED).flag);
         assertTrue(states.get(EntityCatalog.SECURE_SETTINGS).flag);
-        assertEquals(5555f, states.get(EntityCatalog.ADB_PORT).number, 0f);
+        assertEquals("5555", states.get(EntityCatalog.ADB_PORT).text);
         assertEquals(5f, states.get(EntityCatalog.BOOT_RUNS).number, 0f);
         assertEquals(2f, states.get(EntityCatalog.BOOT_FAILURES).number, 0f);
         assertEquals(1234f, states.get(EntityCatalog.UPTIME).number, 0f);

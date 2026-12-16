@@ -139,7 +139,7 @@ public final class StateReader {
     private StateValue readPort() {
         try {
             int port = source.adbPort();
-            return port > 0 ? StateValue.number(port) : StateValue.MISSING;
+            return port > 0 ? StateValue.text(Integer.toString(port)) : StateValue.MISSING;
         } catch (Throwable t) {
             return StateValue.MISSING;
         }

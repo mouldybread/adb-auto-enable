@@ -58,8 +58,8 @@ public class EntityCatalogTest {
             }
         }
         assertEquals(5, binary);
-        assertEquals(4, sensors);
-        assertEquals(6, text);
+        assertEquals(3, sensors);
+        assertEquals(7, text);
         assertEquals(1, buttons);
         assertEquals(Entity.Kind.BUTTON, EntityCatalog.all().get(15).kind);
         assertEquals(EntityCatalog.RUN_SETUP, EntityCatalog.all().get(15).objectId);
@@ -77,7 +77,7 @@ public class EntityCatalogTest {
     }
 
     @Test public void aValueOfTheWrongKindIsSentAsMissing() throws Exception {
-        Entity sensor = EntityCatalog.byObjectId(EntityCatalog.ADB_PORT);
+        Entity sensor = EntityCatalog.byObjectId(EntityCatalog.BOOT_RUNS);
         byte[] wrong = sensor.stateMessage(StateValue.flag(true)).encode();
         byte[] missing = sensor.stateMessage(StateValue.MISSING).encode();
         assertEquals(java.util.Arrays.toString(missing), java.util.Arrays.toString(wrong));

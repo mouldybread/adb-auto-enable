@@ -58,8 +58,7 @@ public final class EntityCatalog {
         list.add(Entity.binarySensor(PAIRED, "Paired", "", diagnostic));
         list.add(Entity.binarySensor(SECURE_SETTINGS, "Secure Settings permission", "",
                 diagnostic));
-        list.add(Entity.sensor(ADB_PORT, "ADB port", "", "", 0,
-                EntityMessages.STATE_CLASS_NONE, none));
+        list.add(Entity.textSensor(ADB_PORT, "ADB port", none));
         list.add(Entity.sensor(BOOT_RUNS, "Boot setup runs", "", "", 0,
                 EntityMessages.STATE_CLASS_TOTAL, diagnostic));
         list.add(Entity.sensor(BOOT_FAILURES, "Boot setup failures", "", "", 0,

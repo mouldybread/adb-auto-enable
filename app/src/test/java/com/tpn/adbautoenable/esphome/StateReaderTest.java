@@ -21,7 +21,7 @@ public class StateReaderTest {
         assertEquals(StateValue.flag(false), get(values, EntityCatalog.BOOT_PROBLEM));
         assertEquals(StateValue.flag(true), get(values, EntityCatalog.PAIRED));
         assertEquals(StateValue.flag(true), get(values, EntityCatalog.SECURE_SETTINGS));
-        assertEquals(StateValue.number(5555f), get(values, EntityCatalog.ADB_PORT));
+        assertEquals(StateValue.text("5555"), get(values, EntityCatalog.ADB_PORT));
         assertEquals(StateValue.number(5f), get(values, EntityCatalog.BOOT_RUNS));
         assertEquals(StateValue.number(2f), get(values, EntityCatalog.BOOT_FAILURES));
         assertEquals(StateValue.number(1234f), get(values, EntityCatalog.UPTIME));
