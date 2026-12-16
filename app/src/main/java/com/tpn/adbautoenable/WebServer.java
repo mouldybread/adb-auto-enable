@@ -585,7 +585,6 @@ public class WebServer extends NanoHTTPD {
     }
 
     private Response handleStatus() {
-        Log.d(TAG, "handleStatus() called - checking status");
         SharedPreferences prefs = getPrefs();
         String lastStatus = prefs.getString("last_status", "Not run yet");
         boolean isPaired = prefs.getBoolean("is_paired", false);
@@ -609,7 +608,6 @@ public class WebServer extends NanoHTTPD {
                 ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn,
                 !switchPortEnabled, lastReconcileJson, lastReconcileAt
         );
-        Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);
     }
 
