@@ -1,0 +1,59 @@
+name: GUI snapshot
+
+# Draws the web interface in dark mode with example data (scripts/ci/gui-snapshot.js) and commits
+# docs/images/web-interface.png to the branch the run is started on. Start it by hand: Actions,
+# GUI snapshot, Run workflow, then pick the branch. Nothing else triggers it. No secrets are used;
+# the commit is made with the run's own token. If the picture did not change, nothing is committed.
+#
+# main is protected, so a run on main cannot push. Run it on a feature branch (for example the
+# branch of a README pull request) and merge that. A commit made with this token does not start
+# other workflows, so a pull request needs a push or a ready-for-review event to run its checks again.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    name: Draw and commit the web interface
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job with write access, and only to commit the one picture.
+    permissions:
+      contents: write
+    steps:
+      # The credentials stay in the checkout because the last step pushes.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Playwright is installed for this run only. The version is pinned here and in the script header.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+
+      - name: Draw the web interface
+        run: node scripts/ci/gui-snapshot.js
+
+      - name: Upload the picture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-interface
+          path: docs/images/web-interface.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit the picture
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/images/web-interface.png
+          if git diff --cached --quiet; then
+            echo "The picture did not change. Nothing to commit."
+            exit 0
+          fi
+          git commit -m "docs: update the web interface picture"
+          git push
