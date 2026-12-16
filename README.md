@@ -42,7 +42,7 @@ Android 14 introduces enhanced ADB security which disables and randomises the po
 Download and install the APK from [Releases](https://github.com/mouldybread/adb-auto-enable/releases), or build from source:
 
 ```bash
-git clone [https://github.com/mouldybread/adb-auto-enable.git](https://github.com/mouldybread/adb-auto-enable.git)
+git clone https://github.com/mouldybread/adb-auto-enable.git
 cd adb-auto-enable
 ./gradlew assembleRelease
 adb install app/build/outputs/apk/release/app-release.apk
@@ -62,8 +62,8 @@ adb install app/build/outputs/apk/release/app-release.apk
 
 ### 3. Verify Setup
 
-1. (Optional) Click **"Switch Target Port Now"** in the web interface to test the configuration manually.
-2. (Optional) Wait 30 seconds and check status — should show "✓ Available".
+1. (Optional) Click **"Switch Now"** (it appears in the Target Port card while the target port is not available) or **"Save & Switch"** in the web interface to test the configuration manually.
+2. (Optional) Wait 30 seconds and check status: **Target Port Status** should show **Available**.
 3. Reboot your device and wait 30-60 seconds (service initialization + 30s system stabilization delay), then connect to your configured port:
 
 ```bash
@@ -88,7 +88,7 @@ Without the permission the app cannot turn Wireless Debugging on for you, and it
 
 ### Asking again
 
-Once the device is paired and the permission is missing, the web interface shows a **Secure Settings Permission** card with the Wireless Debugging state and a **Request Permission Again** button. After allowing the control your device needs, press it. The page reports the real result: granted, refused by the device, not paired, or Wireless Debugging port not found. From a script, use `POST /api/permission` (see [API.md](API.md)).
+Once the device is paired and the permission is missing, the **Secure Settings** row in the System Status box of the web interface shows **Not granted**, with a small **Retry** button (and a note when Wireless Debugging is off). After allowing the control your device needs, press **Retry**. The page reports the real result: granted, refused by the device, not paired, or Wireless Debugging port not found. From a script, use `POST /api/permission` (see [API.md](API.md)).
 
 You can also request the permission from a trusted computer while the device is connected over USB debugging:
 
@@ -108,13 +108,13 @@ By default the app switches ADB to a fixed TCP port (5555 unless you change it) 
 | Port discovery and `tcpip` switch | Yes | No |
 | Connect with | `adb connect your-device-ip:5555` (or your target port) | `adb connect your-device-ip:<port>`, using the port shown under **Settings → Developer Options → Wireless Debugging** |
 
-Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device. The web interface also shows it in the **Last known port** box (see [The Last known port box](#the-last-known-port-box)).
+Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device. The web interface also shows it in the **Wireless Debugging Port** row (see [The Wireless Debugging Port row](#the-wireless-debugging-port-row)).
 
 ### Changing the setting
 
 - **On the device:** use the **Switch ADB to legacy TCP port on boot** switch on the app's main screen.
-- **In the web interface:** use the **Legacy ADB Port Switching** card.
-- **Over HTTP** (send the access code with every request, see [Web Interface and API](#web-interface-and-api)):
+- **In the web interface:** use the **Port Switching** card (**Turn On** or **Turn Off**).
+- **Over HTTPS** (send the access code with every request, see [Web Interface and API](#web-interface-and-api)):
 
 ```bash
 # turn port switching off (use enabled=true to turn it back on)
@@ -126,7 +126,7 @@ curl -k -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' https://your-devic
 ### What changes when it is off
 
 - After boot the app enables Wireless Debugging and checks that Android kept it enabled. It then looks up the Wireless Debugging port, for display only. The boot run then ends and the recovery described below takes over. The status line reads `Success - wireless debugging enabled (port switch off)`. The lookup never changes the port and never changes whether the boot counts as successful.
-- **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
+- **Save & Switch** is disabled and **Switch Now** is hidden in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
 - Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
 - On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
 
@@ -136,15 +136,15 @@ With port switching off, the app keeps working after the boot run. It watches fo
 
 - **Port switching on is unchanged.** None of this is registered and nothing new runs.
 - **A new network may need approval.** Android can ask on the device whether to allow wireless debugging on this network. Until you allow it, Android turns the setting off again. The app writes the setting once per run, reports `Failed - Android turned wireless debugging off again. A new network may need approval on the device`, and tries again only after the next network event or service start. It never loops.
-- **Find Port Now** in the web interface, or `POST /api/findport`, starts the same check by hand. It is only available with port switching off.
+- **Find Port**, the small button in the **Wireless Debugging Port** row of the web interface, or `POST /api/findport`, starts the same check by hand. It is only available with port switching off.
 - **VPN support is best effort and untested.** A VPN address counts as a network change and is accepted as a `Host` name for the web interface. It is the last choice when looking for the ADB port, so it never replaces a Wi-Fi or Ethernet address.
-- The result is shown as **Last recovery** in the web interface, and as `lastReconcile` and `lastReconcileAt` in `GET /api/status`.
+- The result goes to the log. A port that was found shows in the **Wireless Debugging Port** row, and a failed run shows `Not found` there. `GET /api/status` has `lastReconcile` and `lastReconcileAt`.
 
-### The Last known port box
+### The Wireless Debugging Port row
 
-The **Last known port** box in the web interface shows the port ADB is on, or the last port the app knew about:
+The **Wireless Debugging Port** row in the System Status box of the web interface shows the port ADB is on, or the last port the app knew about:
 
-| The box shows | Meaning |
+| The row shows | Meaning |
 |---|---|
 | `Discovery in progress` | The boot configuration, or a manual switch, is running and no port answers yet |
 | A port number | That port accepts connections now. With port switching on this is normally your target port; with it off it is the Wireless Debugging port |
@@ -177,6 +177,14 @@ Good to know:
 
 The web interface follows your browser's light or dark setting. The button at the top right of the page switches between **Auto** (follow the browser), **Light** and **Dark**. The browser remembers the choice for this address, and it applies to the login page too. The choice is stored in the browser only, not on the device.
 
+### Upgrading from 0.4.x
+
+The web interface and the API are now HTTPS only.
+
+1. Use `https://your-device-ip:9093`. The certificate is self-signed, so the browser warns once; accept it.
+2. Scripts and Home Assistant REST setups need `https://` and must accept the self-signed certificate (`curl -k`).
+3. The certificate is made on first start and kept. It is made again only when the device gets an address it does not name, or when it is about to expire. The browser warns again then.
+
 ### Upgrading from a version without the access code
 
 1. Open the app once and note the access code on its main screen.
@@ -189,10 +197,10 @@ The web interface follows your browser's light or dark setting. The button at th
 
 The app can show up in Home Assistant as an ESPHome device. Home Assistant then shows whether wireless ADB is on, which port it is on, whether the last boot setup worked and when, and how often it has failed. It is **off by default**: with it off nothing listens, nothing is advertised and nothing is recorded.
 
-- **Turn it on** with the **Home Assistant (ESPHome)** switch on the app's main screen, or in the **ESPHome** box of the web interface.
+- **Turn it on** with the **Home Assistant (ESPHome)** switch on the app's main screen, or with **Enable** on the **Server** row of the ESPHome box in the web interface (the **ESPHome** button at the top of the page opens it).
 - **The port** is 6053 when it is free. If another program holds it (for example another ESPHome app on the same device), the app uses the next free port up to 6072. The web interface shows the port really in use. A device added to Home Assistant by hand needs that port.
 - **The connection is encrypted.** Home Assistant asks for an encryption key. The ESPHome box in the web interface shows it (Show, Copy) and can make a new one (Regenerate key, which disconnects Home Assistant until it has the new key).
-- **Controls are a second opt-in.** *Run setup now* is always offered. The other controls (switch port, find port, request the Secure Settings permission, port switching and target port) appear only after you turn on **Allow control from Home Assistant**.
+- **Controls are a second opt-in.** *Run setup now* is always offered. The other controls (switch port, find port, request the Secure Settings permission, port switching and target port) appear only after you turn on **Control** in the ESPHome box (or the matching switch on the app's main screen).
 
 The full guide, the entity list and troubleshooting are in [docs/esphome.md](docs/esphome.md). The HTTP routes are in [API.md](API.md).
 
@@ -244,7 +252,7 @@ The web server runs on port 9093 in a foreground service. If you can't access it
    adb shell dumpsys activity services | grep AdbConfigService
    ```
 2. Verify the device IP address on the main app screen.
-3. Ensure you are accessing from the same network subnet: `https://device-ip:9093`.
+3. Ensure you are accessing from the same network subnet: `https://device-ip:9093`. The web server speaks HTTPS only, so an `http://` address does not work, and the browser warns once about the self-signed certificate.
 4. `403 Unrecognized Host header` means the URL uses a hostname or an IP that is not the device's current IP. Use the IP address shown on the main app screen.
 5. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
 
@@ -255,9 +263,11 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
 4. **Early Setting Enforcement**: With the permission, writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays. Without it, this step is skipped.
 5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
-6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for a lookup (mDNS, then the port scan) that only feeds the **Last known port** box.
+6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for a lookup (mDNS, then the port scan) that only feeds the **Wireless Debugging Port** row.
 7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
 8. **Done!**: ADB is available on your target port for external connections!
+
+With port switching off, steps 6 and 7 are skipped and the app keeps watching for network changes instead (see [Recovery after network changes](#recovery-after-network-changes)).
 
 ## Technical Details
 
@@ -274,6 +284,9 @@ adb-auto-enable/
 │   ├── AccessControl.java         # Access code, sessions and brute-force limits
 │   ├── PrefsAccessStore.java      # Stores the access code and session hashes
 │   ├── RequestGuard.java          # Host, Origin and request size checks
+│   ├── TlsWebServer.java          # HTTPS server the web interface runs on
+│   ├── TlsIdentity.java           # Self-signed certificate: made once, kept, renewed when needed
+│   ├── Reconcile*.java            # Recovery after network changes (port switching off)
 │   └── WebServer.java             # NanoHTTPD web server, API and live logs
 ├── app/src/main/assets/web/       # Web UI served by WebServer (index.html, login.html, style.css, app.js, esphome.js, login.js, session.js, theme.js)
 ├── app/src/main/AndroidManifest.xml
@@ -303,7 +316,7 @@ Step 2: Wait for system stabilization (30s)
   ↓
 No permission and Wireless Debugging off? Stop with a clear status, no retries
   ↓
-Port switching off? Confirm Wireless Debugging stayed enabled, look up its port for display, then stop
+Port switching off? Confirm Wireless Debugging stayed enabled, look up its port for display, then end the boot run (recovery takes over)
   ↓
 Step 3: Discover randomized ADB port (mDNS → 64-thread socket sweep fallback)
   ↓
