@@ -73,6 +73,7 @@
             <div class="status-row">
                 <div class="status-label">Wireless Debugging Port:</div>
                 <div class="status-value" id="current-port">Loading...</div>
+                <button type="button" id="find-port-button" class="small hidden" data-action="findPort" title="Look for the wireless debugging port again"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Find Port</button>
             </div>
             <div class="status-row">
                 <div class="status-label">Secure Settings:<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-secure" aria-expanded="false" aria-controls="help-secure" aria-label="Help: Secure Settings permission">?</button></div>
@@ -146,12 +147,11 @@
     <div class="card hidden" id="find-port-card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Automatic Recovery<button type="button" class="help-btn" data-action="toggleHelp" data-arg="help-recovery" aria-expanded="false" aria-controls="help-recovery" aria-label="Help: Automatic Recovery">?</button></h2>
         <div id="help-recovery" class="help-pop hidden" role="note">
-            With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first.
+            With port switching off, the app watches for network changes. It turns wireless debugging back on and finds its new port by itself. A new network may need approval on the device first. Find Port, in the Wireless Debugging Port row of the status box, starts the same check by hand.
         </div>
         <div class="status-row">
             <div class="status-label">Last recovery:</div>
             <div class="status-value" id="last-recovery">Loading...</div>
-            <button id="find-port-button" data-action="findPort"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Find Port Now</button>
         </div>
     </div>
     
