@@ -3,12 +3,12 @@ name: GUI snapshot
 # Draws the web interface in dark mode with example data (scripts/ci/gui-snapshot.js) and opens a
 # pull request that updates docs/images/web-interface.png.
 #
-# It runs when a change to the web interface (or to the script) lands on main, and by hand
-# (Actions, GUI snapshot, Run workflow). If the picture did not change, nothing happens. If it did,
-# the new picture goes to the branch docs/gui-snapshot and a pull request into the branch the run
-# started on is opened (or the open one is updated). main is protected, so the picture is never
-# pushed to it directly. Merging that pull request only changes docs/images, so it does not start
-# this workflow again.
+# It runs when a version tag is pushed (the same tags as the release build), and by hand (Actions,
+# GUI snapshot, Run workflow, then pick the branch or tag). If the picture did not change, nothing
+# happens. If it did, the new picture goes to the branch docs/gui-snapshot and a pull request is
+# opened (or the open one is updated). A tag run opens it into main. A manual run opens it into the
+# branch it was started on. main is protected, so the picture is never pushed to it directly.
+# Merging that pull request only changes docs/images, so it does not start another run.
 #
 # Needs the repository setting: Settings, Actions, General, Workflow permissions, "Allow GitHub
 # Actions to create and approve pull requests". No secrets are used. Commits and pull requests made
@@ -17,11 +17,8 @@ name: GUI snapshot
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'app/src/main/assets/web/**'
-      - 'scripts/ci/gui-snapshot.js'
+    tags:
+      - 'v[0-9]+.[0-9]+*'
   workflow_dispatch:
 
 concurrency:
@@ -34,7 +31,7 @@ permissions:
 jobs:
   snapshot:
     name: Draw the web interface and open a pull request
-    if: github.ref_type == 'branch' && github.ref_name != 'docs/gui-snapshot'
+    if: github.ref_name != 'docs/gui-snapshot'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job with write access: it pushes one branch and opens one pull request.
@@ -66,7 +63,8 @@ jobs:
       - name: Open or update the picture pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref_name }}
+          BASE: ${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
+          SOURCE: ${{ github.ref_name }}
         run: |
           git add docs/images/web-interface.png
           if git diff --cached --quiet; then
@@ -82,7 +80,7 @@ jobs:
           if [ "$open" = "0" ]; then
             gh pr create --base "$BASE" --head docs/gui-snapshot \
               --title "docs: update the web interface picture" \
-              --body "Made by the GUI snapshot workflow from the web interface on ${BASE} (${GITHUB_SHA::7}). Only docs/images/web-interface.png changes."
+              --body "Made by the GUI snapshot workflow from the web interface at ${SOURCE} (${GITHUB_SHA::7}). Only docs/images/web-interface.png changes."
           else
             echo "A pull request for docs/gui-snapshot is already open. Its picture is updated."
           fi
