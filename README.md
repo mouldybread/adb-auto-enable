@@ -28,7 +28,10 @@ Android 14 introduces enhanced ADB security which disables and randomises the po
 
 ## Quick Start
 
-<a href="docs/images/web-interface.png"><img src="docs/images/web-interface.png" alt="The ADB Auto-Enable web interface. Click for the full-size image." align="right" width="50%"></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-interface-dark.png">
+  <img src="docs/images/web-interface-light.png" alt="The ADB Auto-Enable web interface" align="right" width="50%">
+</picture>
 
 ### Requirements:
 
