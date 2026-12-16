@@ -42,7 +42,10 @@ public class AdbConfigService extends Service {
     private static final long FAILED_ATTEMPT_PORT_WAIT_MS = 5000;
     private static final long FAILED_ATTEMPT_PORT_POLL_MS = 500;
 
-    private WebServer webServer;
+    private volatile WebServer webServer;
+    private final Object webServerLock = new Object();
+    private boolean webServerStarting = false;
+    private boolean webServerDestroyed = false;
     private volatile boolean isConfiguring = false;
     private ReconcileExecutor reconcileExecutor;
     // Home Assistant (ESPHome). Created on the first service start; does nothing while the feature is off.
@@ -277,8 +280,13 @@ public class AdbConfigService extends Service {
         super.onDestroy();
         Log.i(TAG, "AdbConfigService onDestroy() called");
 
-        if (webServer != null) {
-            webServer.stop();
+        WebServer running;
+        synchronized (webServerLock) {
+            webServerDestroyed = true;
+            running = webServer;
+        }
+        if (running != null) {
+            running.stop();
             Log.i(TAG, "Web server stopped");
         }
     }
@@ -326,14 +334,41 @@ public class AdbConfigService extends Service {
         }
     }
 
+    // The TLS setup (key and certificate) takes seconds on a TV box, and far longer while it
+    // boots. It runs on its own thread: on the main thread it held up the boot broadcast and the
+    // foreground service start, and the process was killed before the boot setup could run.
     private void startWebServer() {
-        try {
-            webServer = new TlsWebServer(this, WEB_SERVER_PORT);
-            webServer.start();
-            Log.i(TAG, "Web server started on port " + WEB_SERVER_PORT);
-        } catch (IOException e) {
-            Log.e(TAG, "Failed to start web server", e);
+        synchronized (webServerLock) {
+            if (webServerStarting || webServerDestroyed) {
+                return;
+            }
+            webServerStarting = true;
         }
+        new Thread(() -> {
+            WebServer started = null;
+            try {
+                started = new TlsWebServer(this, WEB_SERVER_PORT);
+                started.start();
+                Log.i(TAG, "Web server started on port " + WEB_SERVER_PORT);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to start web server", e);
+                started = null;
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Web server start failed", e);
+                started = null;
+            }
+            boolean keep;
+            synchronized (webServerLock) {
+                keep = started != null && !webServerDestroyed;
+                if (keep) {
+                    webServer = started;
+                }
+                webServerStarting = false;
+            }
+            if (started != null && !keep) {
+                started.stop();
+            }
+        }, "web-server-start").start();
     }
 
     private void waitForWifiConnection() throws InterruptedException {
