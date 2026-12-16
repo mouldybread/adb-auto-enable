@@ -155,5 +155,11 @@ button.header-btn[aria-expanded="true"] { background: var(--btn-primary); color:
 .card.esphome-on { background: var(--esphome-bg); }
 .esphome-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .esphome-key { font-family: 'Courier New', monospace; font-size: 13px; overflow-wrap: anywhere; }
+@media (min-width: 641px) {
+    .page-header { flex-wrap: nowrap; }
+    .page-header h1 { font-size: 26px; min-width: 0; }
+    .header-actions { gap: 6px; }
+    .header-actions button { padding: 6px 9px; font-size: 13px; }
+}
 
 html .hidden { display: none; }
