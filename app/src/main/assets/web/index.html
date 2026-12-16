@@ -33,6 +33,7 @@
         <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
         <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
         <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
     </svg>
 
     <div id="top-status-bar" class="status-bar success">
@@ -153,6 +154,39 @@
         </div>
     </div>
     
+    <div class="card hidden" id="esphome-card">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>ESPHome</h2>
+        <div class="esphome-list">
+            <div class="status-row">
+                <div class="status-label" title="Lets Home Assistant find and read this device">Server</div>
+                <div class="status-value" id="esphome-state"><span class="status compact">Off</span></div>
+                <button type="button" id="esphome-server-button" class="small secondary" disabled>Enable</button>
+            </div>
+            <div class="status-row">
+                <div class="status-label" title="Lets Home Assistant start actions and change the port settings. Run Setup Now always works while the server is on">Control</div>
+                <div class="status-value" id="esphome-control-state"><span class="status compact">Off</span></div>
+                <button type="button" id="esphome-control-button" class="small secondary" disabled>Enable</button>
+            </div>
+            <div class="status-row">
+                <div class="status-label" title="The port in use. If Home Assistant does not find the device, add it by hand with this port">Port</div>
+                <div class="status-value" id="esphome-port">6053</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label" title="Home Assistant connections right now">Clients</div>
+                <div class="status-value" id="esphome-clients">0</div>
+            </div>
+            <div class="status-row">
+                <div class="status-label" title="The encryption key Home Assistant asks for. Shown for 60 seconds. Regenerating disconnects Home Assistant until it has the new key. Press twice">Key</div>
+                <div class="status-value esphome-key" id="esphome-key"></div>
+                <div class="esphome-actions">
+                    <button type="button" id="esphome-key-show" class="small secondary"></button>
+                    <button type="button" id="esphome-key-copy" class="small secondary"></button>
+                    <button type="button" id="esphome-key-regenerate" class="small secondary"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="card" id="logs-card">
         <h2><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Device Logs</h2>
         <div class="logs-controls">
@@ -166,5 +200,6 @@
     
     <script src="/session.js"></script>
     <script src="/app.js"></script>
+    <script src="/esphome.js"></script>
 </body>
 </html>

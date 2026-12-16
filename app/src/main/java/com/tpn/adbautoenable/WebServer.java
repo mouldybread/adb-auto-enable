@@ -146,7 +146,7 @@ public class WebServer extends NanoHTTPD {
 
         AccessControl.Result auth = authenticate(session);
         if (auth.outcome != AccessControl.Outcome.OK) {
-            if (uri.startsWith("/api/") || uri.equals("/app.js")) {
+            if (uri.startsWith("/api/") || uri.equals("/app.js") || uri.equals("/esphome.js")) {
                 return authFailure(auth);
             }
             return newFixedLengthResponse(getLoginHTML());
@@ -185,6 +185,14 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleToggleSwitchPort(session) : methodNotAllowed("POST");
             case "/api/findport":
                 return method == Method.POST ? handleFindPort() : methodNotAllowed("POST");
+            case "/api/esphome/status":
+                return method == Method.GET ? handleEsphomeStatus() : methodNotAllowed("GET");
+            case "/api/esphome/settings":
+                return method == Method.POST ? handleEsphomeSettings(session) : methodNotAllowed("POST");
+            case "/api/esphome/key":
+                return method == Method.GET ? handleEsphomeKey() : methodNotAllowed("GET");
+            case "/api/esphome/regenerate-key":
+                return method == Method.POST ? handleEsphomeRegenerateKey() : methodNotAllowed("POST");
             case "/api/logout":
                 return method == Method.POST ? handleLogout(session) : methodNotAllowed("POST");
             default:
@@ -350,6 +358,42 @@ public class WebServer extends NanoHTTPD {
                 Log.e(TAG, "Error stopping web server", e);
             }
         }).start();
+    }
+
+    private Response handleEsphomeStatus() {
+        return jsonResponse(Response.Status.OK, EsphomeWebApi.status(context));
+    }
+
+    private Response handleEsphomeSettings(IHTTPSession session) {
+        try {
+            Map<String, String> files = new HashMap<>();
+            session.parseBody(files);
+            Map<String, List<String>> params = session.getParameters();
+            String error = EsphomeWebApi.applySettings(context,
+                    firstParam(params, "enabled"), firstParam(params, "controls"));
+            if (error != null) {
+                return jsonResponse(Response.Status.BAD_REQUEST, ApiJson.error(error));
+            }
+            return jsonResponse(Response.Status.OK, EsphomeWebApi.status(context));
+        } catch (Exception e) {
+            return internalError("ESPHome settings error", e);
+        }
+    }
+
+    private Response handleEsphomeKey() {
+        try {
+            return jsonResponse(Response.Status.OK, EsphomeWebApi.key(context));
+        } catch (Exception e) {
+            return internalError("ESPHome key error", e);
+        }
+    }
+
+    private Response handleEsphomeRegenerateKey() {
+        try {
+            return jsonResponse(Response.Status.OK, EsphomeWebApi.regenerateKey(context));
+        } catch (Exception e) {
+            return internalError("ESPHome key regeneration error", e);
+        }
     }
 
     private Response handleToggleSwitchPort(IHTTPSession session) {
