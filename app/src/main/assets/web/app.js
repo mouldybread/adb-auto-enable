@@ -246,7 +246,7 @@
                         switchPortEnabled ? 'false' : 'true',
                         switchPortEnabled ? 'power' : 'play',
                         switchPortEnabled ? 'Turn Off' : 'Turn On',
-                        switchPortEnabled ? 'accent' : 'secondary');
+                        'secondary');
                     // While the Disable button waits for its second press, the refresh leaves it alone.
                     if (!webServerArmed) {
                         setToggle(document.getElementById('web-server-button'),
