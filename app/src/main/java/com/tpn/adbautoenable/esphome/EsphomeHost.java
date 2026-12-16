@@ -23,10 +23,15 @@ import java.util.Arrays;
  *
  * The mDNS record is made by MdnsBridge when the server is up, with the port really bound, and is
  * taken off when the server is gone, when the feature is turned off and when the service stops.
+ *
+ * The web routes reach the running host through active(), and read its state through the methods
+ * below.
  */
 public final class EsphomeHost {
     private static final String TAG = "ADBAutoEnable";
     private static final String FRIENDLY_NAME = "ADB Auto Enable";
+
+    private static volatile EsphomeHost active;
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -37,6 +42,33 @@ public final class EsphomeHost {
     public EsphomeHost(Context context, SharedPreferences prefs) {
         this.context = context;
         this.prefs = prefs;
+        active = this;
+    }
+
+    /** The host of the running service, or null when there is none. For the web routes. */
+    public static EsphomeHost active() {
+        return active;
+    }
+
+    public synchronized boolean isServerRunning() {
+        return supervisor != null && supervisor.isServerRunning();
+    }
+
+    /** The port really bound, or the preferred port when no server runs. */
+    public synchronized int port() {
+        return supervisor != null ? supervisor.getPort() : EsphomeSettings.PREFERRED_PORT;
+    }
+
+    public synchronized int clientCount() {
+        return supervisor != null ? supervisor.clientCount() : 0;
+    }
+
+    /** Closes every connected client and keeps listening. Used after the key changed. */
+    public synchronized void disconnectClients() {
+        EsphomeServer server = supervisor != null ? supervisor.currentServer() : null;
+        if (server != null) {
+            server.disconnectClients();
+        }
     }
 
     /** Makes the running state match the setting. Cheap, and safe to call at every start. */
@@ -63,6 +95,10 @@ public final class EsphomeHost {
             }
         } catch (Throwable t) {
             Log.e(TAG, "The ESPHome feature could not be stopped (" + t.getClass().getSimpleName() + ")");
+        } finally {
+            if (active == this) {
+                active = null;
+            }
         }
     }
 

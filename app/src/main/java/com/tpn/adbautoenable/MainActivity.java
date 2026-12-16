@@ -18,6 +18,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import com.tpn.adbautoenable.esphome.EsphomeSettings;
+
 public class MainActivity extends Activity {
 
     private static final int WEB_PORT = 9093;
@@ -28,16 +30,18 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Switch webServerSwitch;
     private Switch switchPortSwitch;
+    private Switch esphomeSwitch;
 
     // True while the switches are set from the stored values, so that does not count as a tap.
     private boolean updatingSwitches;
 
     // Kept in a field because SharedPreferences holds its listeners weakly. The web interface
-    // changes these two settings from the web server thread, so the switches follow them here.
+    // changes these settings from the web server thread, so the switches follow them here.
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
             (changedPrefs, key) -> {
                 if (key == null || KEY_WEB_SERVER_ENABLED.equals(key)
-                        || KEY_SWITCH_PORT_ENABLED.equals(key)) {
+                        || KEY_SWITCH_PORT_ENABLED.equals(key)
+                        || EsphomeSettings.KEY_ENABLED.equals(key)) {
                     showStoredSettings();
                 }
             };
@@ -57,15 +61,8 @@ public class MainActivity extends Activity {
         prefs = NetworkUtils.getDeviceProtectedPrefs(this, PREFS_NAME);
         boolean webServerEnabled = prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true);
 
-        // Start or stop the foreground service to manage web server state based on user preference
-        if (webServerEnabled) {
-            Intent serviceIntent = new Intent(this, AdbConfigService.class);
-            serviceIntent.putExtra("boot_config", false);
-            startForegroundService(serviceIntent);
-        } else {
-            Intent serviceIntent = new Intent(this, AdbConfigService.class);
-            stopService(serviceIntent);
-        }
+        // Start or stop the foreground service to match the settings
+        applyServiceState();
 
         // Create UI
         LinearLayout layout = new LinearLayout(this);
@@ -132,14 +129,9 @@ public class MainActivity extends Activity {
                 return;
             }
             prefs.edit().putBoolean(KEY_WEB_SERVER_ENABLED, isChecked).apply();
-
-            if (isChecked) {
-                Intent serviceIntent = new Intent(this, AdbConfigService.class);
-                serviceIntent.putExtra("boot_config", false);
-                startForegroundService(serviceIntent);
-            } else {
-                stopService(new Intent(this, AdbConfigService.class));
-            }
+            // Off stops the whole service, unless Home Assistant (ESPHome) is on: then only the
+            // web server stops and the service keeps running for ESPHome.
+            applyServiceState();
         });
 
         // Native On-Device Toggle Switch for the legacy ADB port switch (#33)
@@ -156,6 +148,22 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_SWITCH_PORT_ENABLED, isChecked).apply();
         });
 
+        // Native On-Device Toggle Switch for Home Assistant (ESPHome), off by default. The key
+        // is shown on the web page only.
+        esphomeSwitch = new Switch(this);
+        esphomeSwitch.setTextSize(16);
+        esphomeSwitch.setText("\nHome Assistant (ESPHome)");
+        esphomeSwitch.setChecked(EsphomeSettings.isEnabled(prefs));
+        esphomeSwitch.setPadding(0, 30, 0, 10);
+
+        esphomeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) {
+                return;
+            }
+            EsphomeSettings.setEnabled(prefs, isChecked);
+            applyServiceState();
+        });
+
         layout.addView(logo);
         layout.addView(titleText);
         layout.addView(urlText);
@@ -163,12 +171,30 @@ public class MainActivity extends Activity {
         layout.addView(newCodeButton, buttonParams);
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
+        layout.addView(esphomeSwitch);
 
         // Scrollable, so nothing is cut off on small or low-resolution screens
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(layout);
         padForSystemBars(scrollView);
         setContentView(scrollView);
+    }
+
+    /**
+     * Makes the service match the settings. It runs while the web interface or Home Assistant
+     * (ESPHome) is on. Starting it again is how a changed setting reaches it: the service reads
+     * the settings at every start, and stops only the web server when that is off but ESPHome is
+     * on. With ESPHome off this is what the web interface switch always did.
+     */
+    private void applyServiceState() {
+        boolean webServerEnabled = prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true);
+        Intent serviceIntent = new Intent(this, AdbConfigService.class);
+        if (webServerEnabled || EsphomeSettings.isEnabled(prefs)) {
+            serviceIntent.putExtra("boot_config", false);
+            startForegroundService(serviceIntent);
+        } else {
+            stopService(serviceIntent);
+        }
     }
 
     /**
@@ -204,12 +230,13 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
-    /** Sets both switches from the stored values without running their tap handlers. */
+    /** Sets the switches from the stored values without running their tap handlers. */
     private void showStoredSettings() {
         updatingSwitches = true;
         try {
             webServerSwitch.setChecked(prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true));
             switchPortSwitch.setChecked(prefs.getBoolean(KEY_SWITCH_PORT_ENABLED, true));
+            esphomeSwitch.setChecked(EsphomeSettings.isEnabled(prefs));
         } finally {
             updatingSwitches = false;
         }

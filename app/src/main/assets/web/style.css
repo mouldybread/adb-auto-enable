@@ -35,6 +35,7 @@
     --logs-bg: #0B1626;
     --logs-text: #D4DCE8;
     --focus: #2F6DB5;
+    --esphome-bg: #D9E3EF;
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
@@ -67,6 +68,7 @@
     --bar-shadow: rgba(0,0,0,0.5);
     --logs-bg: #060C16;
     --focus: #7FB2EC;
+    --esphome-bg: #0B1626;
 }
 body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padding: 20px; background: var(--page-bg); color: var(--text); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -147,6 +149,17 @@ button.status-btn[aria-expanded="true"]::after { content: "\25B4"; }
     .status-label { min-width: 0; }
     .form-row input { flex: 1 1 100%; width: 100%; }
     .status-row { flex-wrap: wrap; }
+}
+
+button.header-btn[aria-expanded="true"] { background: var(--btn-primary); color: var(--btn-text); }
+.card.esphome-on { background: var(--esphome-bg); }
+.esphome-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.esphome-key { font-family: 'Courier New', monospace; font-size: 13px; overflow-wrap: anywhere; }
+@media (min-width: 641px) {
+    .page-header { flex-wrap: nowrap; }
+    .page-header h1 { font-size: 26px; min-width: 0; }
+    .header-actions { gap: 6px; }
+    .header-actions button { padding: 6px 9px; font-size: 13px; }
 }
 
 html .hidden { display: none; }

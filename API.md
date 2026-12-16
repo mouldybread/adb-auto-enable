@@ -1,12 +1,12 @@
 # HTTP API
 
-The app's web server listens on port `9093` of the device. The built-in web interface is a client of this API, so everything you can do in the interface you can do from a script.
+The app's web server listens on port `9093` of the device, over HTTPS with a self-signed certificate. The examples use `curl -k` for that reason. The built-in web interface is a client of this API, so everything you can do in the interface you can do from a script.
 
 Examples use `your-device-ip` for the device and `123456` for the access code.
 
 ```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
+curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/status
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/switch
 ```
 
 ## Authentication
@@ -18,14 +18,14 @@ There are two ways to use it:
 1. Send it on every request in the `X-Access-Code` header:
 
    ```bash
-   curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
+   curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/status
    ```
 
 2. Log in once and reuse the session cookie. The cookie is `HttpOnly`, `SameSite=Strict` and lasts one year. A new code invalidates it.
 
    ```bash
-   curl -c cookies.txt -d 'code=123456' http://your-device-ip:9093/api/login
-   curl -b cookies.txt http://your-device-ip:9093/api/status
+   curl -k -c cookies.txt -d 'code=123456' https://your-device-ip:9093/api/login
+   curl -k -b cookies.txt https://your-device-ip:9093/api/status
    ```
 
 Browsers without a session see a login page instead of the web interface.
@@ -90,13 +90,17 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 | `POST /api/test` | Run the boot configuration sequence |
 | `GET /api/logs` | App log |
 | `POST /api/webserver` | Store the web server setting |
+| `GET /api/esphome/status` | State of the Home Assistant (ESPHome) feature |
+| `POST /api/esphome/settings` | Turn the feature or its controls on or off |
+| `GET /api/esphome/key` | The ESPHome encryption key |
+| `POST /api/esphome/regenerate-key` | Make a new key and disconnect every client |
 
 ### `POST /api/login`
 
 Form field `code`: the access code (spaces are ignored). On success returns `{"success":true,"message":"Logged in"}` and sets the `adb_session` cookie. A wrong code returns `401` and counts towards the lockouts.
 
 ```bash
-curl -c cookies.txt -d 'code=123456' http://your-device-ip:9093/api/login
+curl -k -c cookies.txt -d 'code=123456' https://your-device-ip:9093/api/login
 ```
 
 ### `POST /api/logout`
@@ -104,7 +108,7 @@ curl -c cookies.txt -d 'code=123456' http://your-device-ip:9093/api/login
 Ends the session that sent the cookie and clears the cookie.
 
 ```bash
-curl -b cookies.txt -X POST http://your-device-ip:9093/api/logout
+curl -k -b cookies.txt -X POST https://your-device-ip:9093/api/logout
 ```
 
 ### `GET /api/status`
@@ -147,7 +151,7 @@ A `discovering` state that has not been refreshed for 2 minutes, or that was lef
 With port switching off, the boot configuration still looks up the Wireless Debugging port, for display only. It never switches the port and never changes whether the boot counts as successful. `portState` ends as `discovered` with that port in `lastKnownPort`, or as `failed` if none was found.
 
 ```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
+curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/status
 ```
 
 ### `POST /api/pair`
@@ -157,7 +161,7 @@ Pairs the app with the device's own Wireless Debugging.
 Form fields: `port`, the pairing port (1 to 65535), and `code`, the 6-digit pairing code shown by Android (not the access code; spaces are ignored). Returns `400` if either is missing or invalid, `429` if another pairing attempt was made in the last 3 seconds, and `500` if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`. The pairing code is not written to the log.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'port=37123&code=654321' http://your-device-ip:9093/api/pair
+curl -k -X POST -H 'X-Access-Code: 123456' -d 'port=37123&code=654321' https://your-device-ip:9093/api/pair
 ```
 
 ### `POST /api/permission`
@@ -167,7 +171,7 @@ Asks for `WRITE_SECURE_SETTINGS` again, the same way pairing does, and waits for
 The answer says what happened. `"success":true` means the app now holds the permission. Otherwise the response is `200` with `"success":false` and one of these messages: the device refused the permission, the device is not paired, or the Wireless Debugging port was not found. A refusal is an expected outcome, not an error. Only one request runs at a time; a second one gets `"success":false` until the first finishes. Check `secureSettingsGranted` in `/api/status` for the current state.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/permission
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/permission
 ```
 
 ### `POST /api/reset`
@@ -175,7 +179,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/permissio
 Clears the paired flag and deletes the stored ADB keys. Pair again afterwards.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/reset
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/reset
 ```
 
 ### `POST /api/port`
@@ -183,7 +187,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/reset
 Stores the target port. Form field `port`, an integer from 1 to 65535. Returns `400` for a missing, non-numeric or out-of-range value. It does not switch the port; use `/api/switch` for that.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'port=5555' http://your-device-ip:9093/api/port
+curl -k -X POST -H 'X-Access-Code: 123456' -d 'port=5555' https://your-device-ip:9093/api/port
 ```
 
 ### `POST /api/switchport`
@@ -191,7 +195,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'port=5555' http://your-device-ip:909
 Turns port switching on or off. Form field `enabled`, which must be exactly `true` or `false` (case-insensitive); anything else returns `400`. The response includes `switchPortEnabled`.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip:9093/api/switchport
+curl -k -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' https://your-device-ip:9093/api/switchport
 ```
 
 ### `POST /api/findport`
@@ -199,7 +203,7 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip
 Looks for the wireless debugging port again by starting the same recovery that runs after network changes. It returns at once. Check `lastReconcile`, `portState` and `lastKnownPort` in `/api/status` a few seconds later. When port switching is on it does nothing and returns `"success":false`. A request less than 5 seconds after the previous one gets `429`. No form fields.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/findport
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/findport
 ```
 
 ### `POST /api/switch`
@@ -207,7 +211,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/findport
 Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result: `portState` becomes `switched` once the target port accepts connections, or `failed`. When port switching is turned off it does nothing and returns `"success":false`. It also returns `"success":false` without starting when the boot configuration or another switch is still running.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/switch
 ```
 
 ### `POST /api/test`
@@ -215,7 +219,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
 Starts the boot configuration sequence in the background and returns immediately. If the boot configuration or a manual switch is already running, the request is ignored and only noted in the log.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/test
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/test
 ```
 
 ### `GET /api/logs`
@@ -223,7 +227,7 @@ curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/test
 Returns `{"logs":"..."}`, the output of `logcat -d -s ADBAutoEnable:*`.
 
 ```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/logs
+curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/logs
 ```
 
 ### `POST /api/webserver`
@@ -231,12 +235,53 @@ curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/logs
 Stores the web server setting. Form field `enabled`, which must be exactly `true` or `false` (case-insensitive); anything else, including a missing field, returns `400`. Setting it to `false` stops the server about half a second later, and you then have to start it again from the app on the device. Setting it to `true` while the server is running only stores the setting.
 
 ```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:9093/api/webserver
+curl -k -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' https://your-device-ip:9093/api/webserver
+```
+
+### `GET /api/esphome/status`
+
+State of the Home Assistant (ESPHome) feature. The answer never has the key.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean | Whether the feature is on |
+| `controls` | boolean | Whether Home Assistant may start actions and change the port settings. Run setup now is listed whenever the feature is on |
+| `running` | boolean | Whether the ESPHome server is listening. It can be `false` for a moment after the feature was turned on |
+| `name` | string | The device name given to Home Assistant, or an empty string before the first start |
+| `port` | number | The port the server really listens on. It prefers 6053 and uses the first free port up to 6072 (20 ports) when another program holds it. While the server is not running this is 6053, the preferred port. A client added to Home Assistant by hand stores the port it was given, so it needs this port |
+| `clients` | number | Connected Home Assistant clients |
+
+```bash
+curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/esphome/status
+```
+
+### `POST /api/esphome/settings`
+
+Form fields `enabled` and `controls`, each exactly `true` or `false` (case-insensitive). At least one is needed; anything else returns `400`. Returns the same object as `/api/esphome/status`. Turning the feature on starts the server in the background, so `running` can still be `false` in this answer.
+
+```bash
+curl -k -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' https://your-device-ip:9093/api/esphome/settings
+```
+
+### `GET /api/esphome/key`
+
+Returns `{"key":"..."}`: the 32-byte ESPHome encryption key as base64, the form Home Assistant asks for. The key is made the first time it is asked for. Treat it as a secret. The answer is sent with `Cache-Control: no-store`.
+
+```bash
+curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/esphome/key
+```
+
+### `POST /api/esphome/regenerate-key`
+
+Saves a new key, then disconnects every connected client. Home Assistant needs the new key. Returns `{"success":true,"message":"Key regenerated"}`; the key is not in the answer, read it with `GET /api/esphome/key`. No form fields.
+
+```bash
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/esphome/regenerate-key
 ```
 
 ## Static content
 
-`/style.css`, `/login.js`, `/session.js` and `/theme.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` needs authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
+`/style.css`, `/login.js`, `/session.js` and `/theme.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` and `/esphome.js` need authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
 
 ## Changes from earlier versions
 
@@ -248,8 +293,9 @@ curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:
 - `/api/status` has two new fields, `portState` and `lastKnownPort`. `currentPort` is unchanged.
 - `/api/status` has two more fields, `secureSettingsGranted` and `wirelessDebuggingOn`, and there is a new endpoint, `POST /api/permission`.
 - `/api/status` has three more fields, `reconcileActive`, `lastReconcile` and `lastReconcileAt`, and there is a new endpoint, `POST /api/findport`. The `Host` check also accepts the device's other numeric addresses, including VPN addresses.
+- New endpoints for the Home Assistant (ESPHome) feature: `GET /api/esphome/status`, `POST /api/esphome/settings`, `GET /api/esphome/key` and `POST /api/esphome/regenerate-key`.
 
 ## Limitations
 
-- The code and cookie travel over plain HTTP, so someone who can watch the network can read them.
+- The server uses HTTPS with a self-signed certificate, so the code and cookie are encrypted on the network. Nothing vouches for the certificate, so a client that skips the check (`curl -k`) can be fooled by someone who sits between it and the device.
 - A 6-digit code behind a rate limit slows guessing but does not stop an attacker who can watch the traffic.

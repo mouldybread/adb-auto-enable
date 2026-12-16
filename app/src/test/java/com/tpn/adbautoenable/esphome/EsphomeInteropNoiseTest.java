@@ -125,7 +125,7 @@ public class EsphomeInteropNoiseTest {
         JSONObject states = result.getJSONObject("states");
         assertEquals(15, states.length());
         assertTrue(states.getJSONObject("wireless_debugging").getBoolean("state"));
-        assertEquals(5555.0, states.getJSONObject("adb_port").getDouble("state"), 0.0);
+        assertEquals("5555", states.getJSONObject("adb_port").getString("state"));
         assertEquals("OK", states.getJSONObject("last_boot_result").getString("state"));
 
         assertTrue(result.getBoolean("button_pressed"));

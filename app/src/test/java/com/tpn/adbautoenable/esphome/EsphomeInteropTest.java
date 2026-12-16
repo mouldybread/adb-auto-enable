@@ -131,15 +131,15 @@ public class EsphomeInteropTest {
         assertEquals(EntityCatalog.all().size(), entities.length());
         Map<String, Integer> types = countTypes(entities);
         assertEquals(Integer.valueOf(5), types.get("BinarySensorInfo"));
-        assertEquals(Integer.valueOf(4), types.get("SensorInfo"));
-        assertEquals(Integer.valueOf(6), types.get("TextSensorInfo"));
+        assertEquals(Integer.valueOf(3), types.get("SensorInfo"));
+        assertEquals(Integer.valueOf(7), types.get("TextSensorInfo"));
         assertEquals(Integer.valueOf(1), types.get("ButtonInfo"));
 
         JSONObject states = result.getJSONObject("states");
         assertEquals(15, states.length());
         assertTrue(states.getJSONObject("wireless_debugging").getBoolean("state"));
         assertFalse(states.getJSONObject("boot_problem").getBoolean("state"));
-        assertEquals(5555.0, states.getJSONObject("adb_port").getDouble("state"), 0.0);
+        assertEquals("5555", states.getJSONObject("adb_port").getString("state"));
         assertEquals(3.0, states.getJSONObject("boot_runs").getDouble("state"), 0.0);
         assertEquals("Android 14 (API 34)", states.getJSONObject("android_version").getString("state"));
         assertEquals("OK", states.getJSONObject("last_boot_result").getString("state"));
@@ -165,8 +165,8 @@ public class EsphomeInteropTest {
         assertEquals(EntityCatalog.listed(true).size(), entities.length());
         Map<String, Integer> types = countTypes(entities);
         assertEquals(Integer.valueOf(5), types.get("BinarySensorInfo"));
-        assertEquals(Integer.valueOf(4), types.get("SensorInfo"));
-        assertEquals(Integer.valueOf(6), types.get("TextSensorInfo"));
+        assertEquals(Integer.valueOf(3), types.get("SensorInfo"));
+        assertEquals(Integer.valueOf(7), types.get("TextSensorInfo"));
         assertEquals(Integer.valueOf(4), types.get("ButtonInfo"));
         assertEquals(Integer.valueOf(1), types.get("SwitchInfo"));
         assertEquals(Integer.valueOf(1), types.get("NumberInfo"));
