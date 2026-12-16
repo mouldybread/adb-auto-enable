@@ -19,8 +19,52 @@ permissions:
   contents: read
 
 jobs:
+  # Same rule as in ci.yml: a pull request is docs only when every changed file (a renamed file counts
+  # under both names) is under docs/ or is a Markdown file in the repository root. Pushes, the weekly
+  # schedule and manual runs always analyse.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: List the changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request: run everything."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
+          echo "Changed files:"
+          printf '%s\n' "$files"
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -Eqv '^(docs/.*|[^/]+[.]md)$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs changed: the CodeQL steps are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
+    # No job-level condition on purpose. A matrix job skipped at the job level is decided before the
+    # matrix expands, so "Analyze (java-kotlin)" and "Analyze (actions)" would never be reported and a
+    # required check would wait forever. The job always runs and each step skips itself on a docs only
+    # pull request, so the checks report success within seconds. The steps run unless the detector
+    # said docs only, so a failed detector still gets the analysis.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -35,17 +79,24 @@ jobs:
           - java-kotlin
     steps:
       - name: Checkout code
+        if: needs.changes.outputs.code != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # build-mode none: the app has no Kotlin sources, so nothing is skipped, and no Gradle
       # download is needed (avoids Maven Central rate limits).
       - name: Initialize CodeQL
+        if: needs.changes.outputs.code != 'false'
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Analyze
+        if: needs.changes.outputs.code != 'false'
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: "/language:${{ matrix.language }}"
+
+      - name: Docs only, nothing to analyse
+        if: needs.changes.outputs.code == 'false'
+        run: echo "Only docs changed: CodeQL was skipped for ${{ matrix.language }}."
