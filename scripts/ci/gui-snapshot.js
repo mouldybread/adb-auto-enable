@@ -22,7 +22,9 @@ const ROOT = path.join(__dirname, '..', '..');
 const WEB = path.join(ROOT, 'app', 'src', 'main', 'assets', 'web');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'docs', 'images', 'web-interface.png'));
 
+// The browser window is wider than the page, and the picture is cut to the page plus PAD pixels.
 const WIDTH = 1000;
+const PAD = 20;
 const SCALE = 2;
 
 // What the device reports: paired, the target port answers, the last boot run worked, and every
@@ -135,14 +137,22 @@ async function main() {
         await page.mouse.move(0, 0);
         await page.waitForTimeout(600);
 
-        const bottom = await page.evaluate(() => {
-            const cards = Array.from(document.querySelectorAll('.card')).filter((card) => card.offsetParent !== null);
-            return Math.max.apply(null, cards.map((card) => card.getBoundingClientRect().bottom)) + window.scrollY;
+        // The page's own edges: the header and every visible card.
+        const box = await page.evaluate(() => {
+            const items = Array.from(document.querySelectorAll('.page-header, .card')).filter((el) => el.offsetParent !== null);
+            const rects = items.map((el) => el.getBoundingClientRect());
+            return {
+                left: Math.min.apply(null, rects.map((r) => r.left)),
+                right: Math.max.apply(null, rects.map((r) => r.right)),
+                bottom: Math.max.apply(null, rects.map((r) => r.bottom)) + window.scrollY,
+            };
         });
+        const x = Math.max(0, Math.floor(box.left) - PAD);
+        const width = Math.min(WIDTH, Math.ceil(box.right) + PAD) - x;
         fs.mkdirSync(path.dirname(OUT), { recursive: true });
         await page.screenshot({
             path: OUT,
-            clip: { x: 0, y: 0, width: WIDTH, height: Math.ceil(bottom) + 20 },
+            clip: { x, y: 0, width, height: Math.ceil(box.bottom) + PAD },
             animations: 'disabled',
         });
     } finally {
