@@ -278,6 +278,7 @@
                     saveSwitchBtn.disabled = !switchPortEnabled;
                     saveSwitchBtn.title = switchPortEnabled ? '' : 'Port switching is off. Turn it on to switch the port.';
                     document.getElementById('find-port-card').classList.toggle('hidden', switchPortEnabled);
+                    document.getElementById('find-port-button').classList.toggle('hidden', switchPortEnabled);
                     document.getElementById('last-recovery').textContent = lastRecoveryText(data);
                 });
         }
