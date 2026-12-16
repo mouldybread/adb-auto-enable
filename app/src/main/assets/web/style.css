@@ -151,7 +151,7 @@ button.status-btn[aria-expanded="true"]::after { content: "\25B4"; }
     .status-row { flex-wrap: wrap; }
 }
 
-button.header-btn[aria-expanded="true"] { background: var(--btn-primary); color: var(--btn-text); }
+button.header-btn[aria-expanded="true"] { background: var(--btn-secondary); color: var(--btn-text); }
 .card.esphome-on { background: var(--esphome-bg); }
 .esphome-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .esphome-key { font-family: 'Courier New', monospace; font-size: 13px; overflow-wrap: anywhere; }
