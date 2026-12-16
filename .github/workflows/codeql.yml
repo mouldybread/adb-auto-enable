@@ -99,4 +99,4 @@ jobs:
 
       - name: Docs only, nothing to analyse
         if: needs.changes.outputs.code == 'false'
-        run: echo "Only docs changed: CodeQL was skipped for ${{ matrix.language }}."
+        run: echo "Only docs changed; CodeQL was skipped for ${{ matrix.language }}."
