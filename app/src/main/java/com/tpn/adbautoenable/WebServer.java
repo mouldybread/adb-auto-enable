@@ -156,6 +156,8 @@ public class WebServer extends NanoHTTPD {
             return serveApi(uri, method, session);
         } else if (uri.equals("/app.js")) {
             return serveAsset("web/app.js", "application/javascript; charset=utf-8");
+        } else if (uri.equals("/esphome.js")) {
+            return serveAsset("web/esphome.js", "application/javascript; charset=utf-8");
         } else {
             return newFixedLengthResponse(getHTML());
         }
