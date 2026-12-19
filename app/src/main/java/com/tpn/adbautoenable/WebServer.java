@@ -91,10 +91,6 @@ public class WebServer extends NanoHTTPD {
         response.addHeader("Cross-Origin-Resource-Policy", "same-origin");
     }
 
-    private List<String> allowedHostnames() {
-        return AllowedHostnames.build(getDeviceIP(), NetworkAddresses.snapshot(context).all());
-    }
-
     private Response rejected(Response.IStatus status, String message) {
         Response response = jsonResponse(status, ApiJson.error(message));
         // The request body may be unread, so do not reuse the connection.
@@ -108,11 +104,6 @@ public class WebServer extends NanoHTTPD {
         Map<String, String> headers = session.getHeaders();
         String host = headers.get("host");
 
-        // DNS rebinding: only the device's own IP and loopback are valid names for this server.
-        if (!RequestGuard.isAllowedHost(host, allowedHostnames(), getListeningPort())) {
-            return rejected(Response.Status.FORBIDDEN,
-                    "Unrecognized Host header. Use the device's IP address or localhost.");
-        }
         if (RequestGuard.isBodyTooLarge(headers.get("content-length"))) {
             return rejected(PAYLOAD_TOO_LARGE, "Request body too large.");
         }
