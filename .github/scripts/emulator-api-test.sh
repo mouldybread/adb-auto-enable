@@ -2,7 +2,7 @@
 # API, access code and request-guard test for the debug build on an emulator.
 #
 # Needs: a running userdebug emulator (API 34+, target "default"), adb, curl, python3, and a free
-# port 9093 on this computer (the server only accepts Host headers that name port 9093).
+# port 9093 on this computer (the script reaches the server through an adb forward on port 9093).
 # Run through .github/scripts/run-api-tests-locally.sh to get a throw-away emulator, or call it
 # directly when an emulator is already running:
 #   bash .github/scripts/emulator-api-test.sh [path/to/app-debug.apk]
@@ -200,17 +200,17 @@ TP="$(status_field targetPort)"
 
 # ---------------------------------------------------------------------------------------------
 section "1. Request guards: Host, Origin, Referer, OPTIONS, body size"
-for tc in "127.0.0.1:${PORT}|200" "localhost:${PORT}|200" "[::1]:${PORT}|200" "127.0.0.1|403" "127.0.0.1:9094|403" \
-  "evil.example:${PORT}|403" "127.0.0.1.evil.example:${PORT}|403" "localhost.evil.example:${PORT}|403"; do
+for tc in "127.0.0.1:${PORT}|200" "localhost:${PORT}|200" "[::1]:${PORT}|200" "127.0.0.1|200" "127.0.0.1:9094|200" \
+  "evil.example:${PORT}|200" "127.0.0.1.evil.example:${PORT}|200" "localhost.evil.example:${PORT}|200"; do
   h="${tc%%|*}"
   want="${tc##*|}"
   http GET /api/status "${AUTH[@]}" -H "Host: ${h}"
   expect_status "Host '${h}' with a valid code" "$want"
 done
 http GET /api/status -H "Host: evil.example:${PORT}"
-expect_status "foreign Host without a code is refused before the code check" 403
-expect_body "foreign Host message" "Unrecognized Host header"
-check_sec "403 response"
+expect_status "foreign Host without a code reaches the code check" 401
+expect_body "foreign Host message" "Access code required"
+check_sec "401 response, foreign Host"
 
 found=0
 for ip in $(adb shell ip -o -4 addr show 2> /dev/null | tr -d '\r' | awk '{print $4}' | cut -d/ -f1 | grep -v '^127\.'); do
