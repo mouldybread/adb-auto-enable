@@ -172,7 +172,7 @@ Wrong codes are rate limited. Five wrong codes from one address lock that addres
 
 Good to know:
 
-- Use the device's IP address in the URL. Requests that use another hostname, or that come through a reverse proxy, are refused. Any other numeric address the device has is accepted too, including a VPN address such as Tailscale.
+- Any address or name that reaches the device works, including a VPN address, a hostname such as Tailscale's MagicDNS name, or a reverse proxy. The server does not check the `Host` header, so the access code and HTTPS are what protect the interface. The certificate is self-signed and only names the device's own addresses, so the browser warns about it whichever address you use.
 - The server uses HTTPS with a self-signed certificate, so the code is encrypted on the network, but nothing vouches for the certificate. Your browser warns once, and `curl` needs `-k`. Use it on a network you trust.
 - To keep the web server off, turn off **Enable Web Interface on Boot** on the app's main screen.
 
@@ -194,7 +194,6 @@ The web interface and the API are now HTTPS only.
 2. Add the code to every script, Home Assistant setup or other tool that calls the API (the `X-Access-Code` header).
 3. `/api/switch` and `/api/test` now require `POST`. They used to accept `GET`.
 4. `/api/webserver` now requires `enabled=true` or `enabled=false`. It used to treat a missing value as `true`.
-5. Call the device by its IP address, not by a hostname.
 
 ## Home Assistant (ESPHome)
 
