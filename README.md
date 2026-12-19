@@ -140,7 +140,7 @@ With port switching off, the app keeps working after the boot run. It watches fo
 - **Port switching on is unchanged.** None of this is registered and nothing new runs.
 - **A new network may need approval.** Android can ask on the device whether to allow wireless debugging on this network. Until you allow it, Android turns the setting off again. The app writes the setting once per run, reports `Failed - Android turned wireless debugging off again. A new network may need approval on the device`, and tries again only after the next network event or service start. It never loops.
 - **Find Port**, the small button in the **Wireless Debugging Port** row of the web interface, or `POST /api/findport`, starts the same check by hand. It is only available with port switching off.
-- **VPN support is best effort and untested.** A VPN address counts as a network change and is accepted as a `Host` name for the web interface. It is the last choice when looking for the ADB port, so it never replaces a Wi-Fi or Ethernet address.
+- **VPN support is best effort and untested.** A VPN address counts as a network change. It is the last choice when looking for the ADB port, so it never replaces a Wi-Fi or Ethernet address.
 - The result goes to the log. A port that was found shows in the **Wireless Debugging Port** row, and a failed run shows `Not found` there. `GET /api/status` has `lastReconcile` and `lastReconcileAt`.
 
 ### The Wireless Debugging Port row
@@ -255,8 +255,7 @@ The web server runs on port 9093 in a foreground service. If you can't access it
    ```
 2. Verify the device IP address on the main app screen.
 3. Ensure you are accessing from the same network subnet: `https://device-ip:9093`. The web server speaks HTTPS only, so an `http://` address does not work, and the browser warns once about the self-signed certificate.
-4. `403 Unrecognized Host header` means the URL uses a hostname or an IP that is not the device's current IP. Use the IP address shown on the main app screen.
-5. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
+4. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
 
 ##  How It Works
 
@@ -285,7 +284,7 @@ adb-auto-enable/
 │   ├── NetworkUtils.java          # Live IP resolution & connectivity checks
 │   ├── AccessControl.java         # Access code, sessions and brute-force limits
 │   ├── PrefsAccessStore.java      # Stores the access code and session hashes
-│   ├── RequestGuard.java          # Host, Origin and request size checks
+│   ├── RequestGuard.java          # Origin, Referer and request size checks
 │   ├── TlsWebServer.java          # HTTPS server the web interface runs on
 │   ├── TlsIdentity.java           # Self-signed certificate: made once, kept, renewed when needed
 │   ├── Reconcile*.java            # Recovery after network changes (port switching off)
