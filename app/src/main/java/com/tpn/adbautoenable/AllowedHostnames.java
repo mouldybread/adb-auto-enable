@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The exact Host header names the web server accepts (see RequestGuard.isAllowedHost). Besides
+ * The names the web server answers to, which also name the self-signed certificate. Besides
  * loopback and the device IP, every numeric local address is allowed, so the UI is reachable
  * through a Tailscale or ZeroTier address. This only widens an exact-match list. Names are never
  * added, no ranges are matched, and the access code and Origin checks are unchanged. IPv6 is
