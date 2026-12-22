@@ -152,7 +152,7 @@ jobs:
       # prerelease or latest there.
       - name: Create draft release and upload assets
         if: steps.version.outputs.PUBLISH == 'true'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           files: app/build/outputs/apk/release/ADB-auto-enable-*
           generate_release_notes: true
