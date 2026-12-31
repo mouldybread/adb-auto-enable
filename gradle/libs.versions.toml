@@ -6,7 +6,7 @@ libadb = "1.0.1"
 bouncycastle = "1.70"
 androidxAnnotation = "1.11.0"
 junit = "4.13.2"
-orgjson = "20260814"
+orgjson = "20261213"
 mockito = "5.25.0"
 
 [libraries]
