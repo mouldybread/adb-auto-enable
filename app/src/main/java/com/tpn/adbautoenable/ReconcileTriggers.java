@@ -26,8 +26,7 @@ import java.util.function.BooleanSupplier;
  * collapsed by Debouncer, and TriggerGate keeps a refused write from triggering itself. While
  * the boot run is active a due trigger is deferred, so the boot flow is never disturbed.
  *
- * The listener runs on the main thread and must hand the work to a background thread. Nothing
- * creates this class yet. The executor that listens to it comes in CP4.
+ * The listener runs on the main thread and must hand the work to a background thread.
  */
 final class ReconcileTriggers {
     interface Listener {

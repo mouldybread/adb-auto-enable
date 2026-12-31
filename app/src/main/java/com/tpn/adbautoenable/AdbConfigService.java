@@ -126,7 +126,7 @@ public class AdbConfigService extends Service {
             Bundle extras = intent.getExtras();
             if (extras != null) {
                 for (String key : extras.keySet()) {
-                    Log.i(TAG, "Extra: " + key + " = " + extras.getString(key));
+                    Log.i(TAG, "Extra: " + key + " = " + extras.get(key));
                 }
             } else {
                 Log.i(TAG, "Intent has no extras");
