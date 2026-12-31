@@ -35,7 +35,7 @@ import java.util.function.Supplier;
 /**
  * The ESPHome native API server: the hello, device info, ping, disconnect, the entity list, state
  * pushes, the Run setup now button and, while the controls setting is on, the controls (three
- * buttons, a switch and a number). It binds the first free port from 6053 (see PortFallback),
+ * buttons, a switch and a number). It binds the first free port from 6056 (see PortFallback),
  * takes a few clients at most, and does no work for a client that has not said hello. It never
  * touches the main thread: one accept thread, one thread for each client and, while the server
  * has a state source, one thread that pushes state once a second to the clients that subscribed
@@ -254,7 +254,7 @@ public final class EsphomeServer {
         }
     }
 
-    /** The port really bound; 6053, the preferred port, when the server is not running. */
+    /** The port really bound; 6056, the preferred port, when the server is not running. */
     public int getPort() {
         synchronized (lock) {
             boolean running = serverSocket != null && !stopped && acceptThread != null

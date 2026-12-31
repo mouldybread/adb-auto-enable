@@ -12,10 +12,11 @@ public final class EsphomeSettings {
     public static final String KEY_CONTROLS_ENABLED = "esphome_controls_enabled";
 
     /** The port the ESPHome server prefers. */
-    public static final int PREFERRED_PORT = 6053;
+    /** Preferred port. 6053 is left to Glasshouse; DisplayLauncher uses 6054, Stream Viewer 6055. */
+    public static final int PREFERRED_PORT = 6056;
     /** How many ports a start may try, counting the preferred one. */
     public static final int PORT_COUNT = 20;
-    /** The last port a start may try (6072). */
+    /** The last port a start may try (6075). */
     public static final int LAST_PORT = PREFERRED_PORT + PORT_COUNT - 1;
 
     private EsphomeSettings() {}

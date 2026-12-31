@@ -8,8 +8,8 @@ On 16 December 2026 the latest ESPHome release is still 2026.11.3 (10 December) 
 
 ## What the server does
 
-- Binds the first free port from 6053 (`PortFallback`, 20 ports). Every start begins at 6053. Only a bind failure moves on; any other failure is thrown. When all 20 are busy the error says `All ports 6053 to 6072 are busy`.
-- `getPort()` is the port really bound, or 6053 when the server is not running. A warning is logged when the port is not 6053.
+- Binds the first free port from 6056 (`PortFallback`, 20 ports). Every start begins at 6056. Only a bind failure moves on; any other failure is thrown. When all 20 are busy the error says `All ports 6056 to 6075 are busy`.
+- `getPort()` is the port really bound, or 6056 when the server is not running. A warning is logged when the port is not 6056.
 - One accept thread and one thread for each client. Limits, the same as Stream Viewer: at most 4 clients, 30 seconds for each read until the hello, 120 seconds of silence after it (Home Assistant pings every 20 seconds). The timeouts are per read, so a client that sends one byte at a time can hold a slot; with 4 slots and a local network that is accepted.
 - Before the hello only a `HelloRequest` is accepted; anything else closes the connection. A second hello closes it. Frames are limited to 64 KiB. Unknown message ids are ignored.
 - When the server ends a connection it shuts down its own side first and reads what the client still sends for up to 200 ms (at most 64 KiB) before it closes, as Stream Viewer does, so that what was written is not lost to a reset.

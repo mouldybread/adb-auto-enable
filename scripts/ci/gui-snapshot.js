@@ -51,7 +51,7 @@ const ESPHOME_STATUS = {
     running: true,
     controls: true,
     name: 'adb-auto-enable-1a2b',
-    port: 6053,
+    port: 6056,
     clients: 1,
 };
 const LOGS = [

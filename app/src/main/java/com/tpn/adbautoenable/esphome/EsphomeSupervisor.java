@@ -108,7 +108,7 @@ public final class EsphomeSupervisor {
         return current != null && current.isRunning();
     }
 
-    /** The port really bound, or 6053 (the preferred port) when no server is running. */
+    /** The port really bound, or 6056 (the preferred port) when no server is running. */
     public int getPort() {
         EsphomeServer current;
         synchronized (lock) {

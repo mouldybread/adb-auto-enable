@@ -248,7 +248,7 @@ State of the Home Assistant (ESPHome) feature. The answer never has the key.
 | `controls` | boolean | Whether Home Assistant may start actions and change the port settings. Run setup now is listed whenever the feature is on |
 | `running` | boolean | Whether the ESPHome server is listening. It can be `false` for a moment after the feature was turned on |
 | `name` | string | The device name given to Home Assistant, or an empty string before the first start |
-| `port` | number | The port the server really listens on. It prefers 6053 and uses the first free port up to 6072 (20 ports) when another program holds it. While the server is not running this is 6053, the preferred port. A client added to Home Assistant by hand stores the port it was given, so it needs this port |
+| `port` | number | The port the server really listens on. It prefers 6056 and uses the first free port up to 6075 (20 ports) when another program holds it. While the server is not running this is 6056, the preferred port. A client added to Home Assistant by hand stores the port it was given, so it needs this port |
 | `clients` | number | Connected Home Assistant clients |
 
 ```bash

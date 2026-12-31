@@ -200,7 +200,7 @@ The web interface and the API are now HTTPS only.
 The app can show up in Home Assistant as an ESPHome device. Home Assistant then shows whether wireless ADB is on, which port it is on, whether the last boot setup worked and when, and how often it has failed. It is **off by default**: with it off nothing listens, nothing is advertised and nothing is recorded.
 
 - **Turn it on** with the **Home Assistant (ESPHome)** switch on the app's main screen, or with **Enable** on the **Server** row of the ESPHome box in the web interface (the **ESPHome** button at the top of the page opens it).
-- **The port** is 6053 when it is free. If another program holds it (for example another ESPHome app on the same device), the app uses the next free port up to 6072. The web interface shows the port really in use. A device added to Home Assistant by hand needs that port.
+- **The port** is 6056 when it is free. If another program holds it (for example another ESPHome app on the same device), the app uses the next free port up to 6075. The web interface shows the port really in use. A device added to Home Assistant by hand needs that port.
 - **The connection is encrypted.** Home Assistant asks for an encryption key. The ESPHome box in the web interface shows it (Show, Copy) and can make a new one (Regenerate key, which disconnects Home Assistant until it has the new key).
 - **Controls are a second opt-in.** *Run setup now* is always offered. The other controls (switch port, find port, request the Secure Settings permission, port switching and target port) appear only after you turn on **Control** in the ESPHome box (or the matching switch on the app's main screen).
 

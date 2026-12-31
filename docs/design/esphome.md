@@ -48,13 +48,13 @@ Not read yet, because the file is longer than one read returns: the sensor, text
 
 ## Port rules
 
-- The ESPHome server prefers port 6053. If another program holds it, it tries 6054 and so on up to 6072 (20 ports in all) and uses the first that binds.
+- The ESPHome server prefers port 6056. If another program holds it, it tries 6057 and so on up to 6075 (20 ports in all) and uses the first that binds.
 - Only the ESPHome server gets this fallback. The ADB target port and the web interface on 9093 never move.
-- Every start begins again at 6053. Nothing is remembered.
+- Every start begins again at 6056. Nothing is remembered.
 - Only a bind failure (`BindException`, or a failure caused by one) moves on. Any other failure is thrown at once.
 - When all 20 ports are busy the start fails and the supervisor retries (5, 10, 20, 40 and 80 seconds, then a 60 second check).
-- The status, the page, the mDNS record and the docs report the port really bound. When the server is not running they report 6053 as the preferred port.
-- The mDNS record is made only after a successful bind. A warning (no secrets) is logged when the port is not 6053.
+- The status, the page, the mDNS record and the docs report the port really bound. When the server is not running they report 6056 as the preferred port.
+- The mDNS record is made only after a successful bind. A warning (no secrets) is logged when the port is not 6056.
 - A Home Assistant entry added by hand keeps the port it was given. Whether Home Assistant follows a changed port from the mDNS record is not verified; CP9 checks it.
 
 ## What the app records today
@@ -218,5 +218,5 @@ Read from the logcat of a Chromecast with Google TV on 16 December 2026.
 
 - **The ADB port is a text sensor.** Home Assistant keeps the raw float of a numeric ESPHome sensor (since 2025.7) and shows `5555.0` in views that do not apply the display precision, even with `accuracy_decimals` 0. The object id and key are unchanged. Home Assistant makes a new entity because the type changed, and the old numeric one stays unavailable until it is deleted.
 - **The web server start must not block the main thread.** The TLS setup (key and certificate) held the main thread of `AdbConfigService` for about 46 seconds at boot. The `BOOT_COMPLETED` broadcast then reached `BootReceiver` after the 20-second foreground service allowance had run out, `startForegroundService` threw `ForegroundServiceStartNotAllowedException`, and the uncaught exception killed the process, boot setup thread included. The web server now starts on its own thread, and `BootReceiver` catches the exception.
-- **A busy 6053 was seen in practice.** Stream Viewer held 6053; this app bound 6054 and registered the mDNS record on 6054.
+- **A busy 6053 was seen in practice.** Stream Viewer held 6053; this app bound 6054 and registered the mDNS record on 6054. Since then each app has its own preferred port (Glasshouse 6053, DisplayLauncher 6054, Stream Viewer 6055, this app 6056).
 - **The key is shown only in the web interface.** The key view was removed from the on-device screen at the owner's request. The on-device screen keeps the switch for the feature.
