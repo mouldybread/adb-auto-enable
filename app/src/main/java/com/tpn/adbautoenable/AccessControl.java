@@ -71,6 +71,8 @@ final class AccessControl {
         int failures;
         int lockouts;
         long lockedUntilMs;
+        /** Hash of this client's last wrong code, so repeating it is not counted globally again. */
+        String lastWrong;
     }
 
     private final Store store;
@@ -150,7 +152,10 @@ final class AccessControl {
 
     /**
      * Checks a code supplied by a client. Wrong codes count towards that client's lockout and
-     * towards the global limit; while either limit is active even the right code is refused.
+     * towards the global limit; while either limit is active even the right code is refused. A
+     * client that sends the same wrong code again, such as a script with a stale code, still counts
+     * towards its own lockout but not towards the global limit: it is not a new guess, so one
+     * stale client cannot lock everyone out.
      */
     synchronized Result checkCode(String client, String suppliedCode) {
         long now = clock.now();
@@ -169,12 +174,16 @@ final class AccessControl {
             return Result.of(Outcome.OK);
         }
 
-        globalFailures.addLast(now);
+        String wrongHash = hash(normalize(suppliedCode));
+        if (entry == null || !wrongHash.equals(entry.lastWrong)) {
+            globalFailures.addLast(now);
+        }
         if (entry == null) {
             pruneClients(now);
             entry = new Attempts();
             attempts.put(client, entry);
         }
+        entry.lastWrong = wrongHash;
         entry.failures++;
         if (entry.failures >= FAILURES_BEFORE_LOCKOUT) {
             long seconds = Math.min(MAX_LOCKOUT_SECONDS,
@@ -228,9 +237,13 @@ final class AccessControl {
 
     private boolean codeMatches(String supplied) {
         String expected = getOrCreateCode();
-        String candidate = supplied == null ? "" : supplied.replaceAll("\\s", "");
+        String candidate = normalize(supplied);
         return MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8), candidate.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String normalize(String code) {
+        return code == null ? "" : code.replaceAll("\\s", "");
     }
 
     private static boolean isWellFormed(String code) {

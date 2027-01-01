@@ -250,4 +250,45 @@ public class AccessControlTest {
         }
         assertFalse(access.isValidApiToken(sb.toString()));
     }
+
+    private void failAt(long atSeconds, String client, String code, int times) {
+        now = 1_000_000L + atSeconds * 1000;
+        for (int i = 0; i < times; i++) {
+            access.checkCode(client, code);
+        }
+    }
+
+    @Test
+    public void aStaleClientRepeatingOneWrongCodeCannotTripTheGlobalLimit() {
+        // Before the fix this tripped the global limit at about seven minutes: five tries at 0,
+        // 60, 180 and 420 seconds made twenty failures inside the ten-minute window.
+        String code = access.getOrCreateCode();
+        for (long at : new long[] {0, 60, 180, 420, 900, 1860}) {
+            failAt(at, "ha", wrong(), 5);
+            assertEquals(OK, check("browser", code));
+        }
+    }
+
+    @Test
+    public void theStaleClientStillLocksItselfOut() {
+        failAt(0, "ha", wrong(), 5);
+        assertEquals(LOCKED, check("ha", access.getOrCreateCode()));
+    }
+
+    @Test
+    public void differentWrongCodesFromOneClientStillCountGlobally() {
+        String code = access.getOrCreateCode();
+        int guess = 0;
+        for (long at : new long[] {0, 60, 180, 420}) {
+            now = 1_000_000L + at * 1000;
+            for (int i = 0; i < 5; i++) {
+                String next = String.format(java.util.Locale.ROOT, "%06d", guess++);
+                if (next.equals(code)) {
+                    next = String.format(java.util.Locale.ROOT, "%06d", guess++);
+                }
+                access.checkCode("attacker", next);
+            }
+        }
+        assertEquals(LOCKED, check("browser", code));
+    }
 }

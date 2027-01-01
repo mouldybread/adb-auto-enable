@@ -33,8 +33,9 @@ Reports about these are especially useful:
 
 Known limitations that are already documented:
 
-- The server uses plain HTTP, so someone who can watch the local network can read the access code and the session cookie.
-- A 6-digit code behind a rate limit slows guessing but does not stop an attacker who can watch the traffic.
+- The server speaks HTTPS only, with a self-signed certificate made on the device, so the access code, the session cookie and the API token are encrypted on the network. Nothing vouches for the certificate: a browser warns once, and a client that skips the check (`curl -k`) can be fooled by someone who sits between it and the device.
+- A 6-digit code behind a rate limit slows guessing but does not stop an attacker who can intercept a client that skips the certificate check.
+- Twenty wrong codes from any addresses within ten minutes lock out every access-code client, and someone on the network can keep that going for as long as they keep sending new wrong codes. A session cookie and the API token are not affected, which is why scripts should use the token. A client that repeats the same wrong code counts only once towards that limit, so a script with a stale code cannot trigger it on its own.
 
 Use the web interface only on a network you trust, and turn it off in the app when you do not need it.
 
