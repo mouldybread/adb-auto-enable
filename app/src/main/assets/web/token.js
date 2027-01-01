@@ -39,7 +39,7 @@
         el('token-value').textContent = shown ? token : '';
         el('token-row').classList.toggle('hidden', !shown);
         var make = el('token-make');
-        make.textContent = armed === 'replace' ? 'Press again to confirm' : (exists ? 'Replace' : 'Make token');
+        make.textContent = armed === 'replace' ? 'Press again to confirm' : (exists ? 'Replace' : 'Generate token');
         make.disabled = busy || exists === null;
         var revoke = el('token-revoke');
         revoke.textContent = armed === 'revoke' ? 'Press again to confirm' : 'Remove';
