@@ -162,4 +162,16 @@ button.header-btn[aria-expanded="true"] { background: var(--btn-secondary); colo
     .header-actions button { padding: 6px 9px; font-size: 13px; }
 }
 
+.token-card h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 0; border-bottom: none; padding-bottom: 0; margin: 0; }
+.token-actions { margin-left: auto; }
+.token-actions button { margin: 0; }
+.modal-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.6); }
+.modal-card { width: 100%; max-width: 440px; background: var(--card-bg); border-radius: 8px; padding: 16px; box-shadow: 0 4px 16px var(--card-shadow); }
+.token-warning { color: var(--btn-danger); font-size: 16px; font-weight: bold; margin: 0 0 14px 0; }
+.token-copy-row { display: flex; align-items: stretch; gap: 8px; }
+.token-box { flex: 1; min-width: 0; padding: 10px; background: var(--input-bg); color: var(--input-text); border: 1px solid var(--input-border); border-radius: 4px; user-select: all; }
+.token-copy-row button { margin: 0; flex-shrink: 0; }
+.modal-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.modal-actions button { margin: 0; }
+
 html .hidden { display: none; }

@@ -1,7 +1,7 @@
-// API token box on the main page. Loaded after app.js; it uses showResult from there when it
+// API token card on the main page. Loaded after app.js; it uses showResult from there when it
 // exists. The device keeps only a hash of the token, so a new token is shown once, right after it
-// is made. It is held in one variable until Hide, a new action or leaving the page, and is never
-// stored. Replace and Remove need a second press within three seconds.
+// is made, in a modal. It is held in one variable until Close, a new action or leaving the page,
+// and is never stored. Remove needs a second press within three seconds.
 (function () {
     'use strict';
     var ARM_MS = 3000;
@@ -34,15 +34,18 @@
     }
 
     function render() {
-        el('token-state').textContent = exists === null ? 'Checking…' : (exists ? 'Set' : 'None');
         var shown = token !== null;
+        var modal = el('token-modal');
+        var wasShown = !modal.classList.contains('hidden');
         el('token-value').textContent = shown ? token : '';
-        el('token-row').classList.toggle('hidden', !shown);
+        modal.classList.toggle('hidden', !shown);
+        if (shown && !wasShown) {
+            el('token-copy').focus();
+        }
         var make = el('token-make');
-        make.textContent = armed === 'replace' ? 'Press again to confirm' : (exists ? 'Replace' : 'Generate token');
-        make.disabled = busy || exists === null;
+        make.disabled = busy || exists !== false;
         var revoke = el('token-revoke');
-        revoke.textContent = armed === 'revoke' ? 'Press again to confirm' : 'Remove';
+        revoke.textContent = armed === 'revoke' ? 'Press again to confirm' : 'Remove token';
         revoke.disabled = busy || exists !== true;
     }
 
@@ -74,11 +77,7 @@
     }
 
     function make() {
-        if (busy) {
-            return;
-        }
-        if (exists && armed !== 'replace') {
-            arm('replace', 'Press Replace again. Scripts that use the old token stop working.');
+        if (busy || exists !== false) {
             return;
         }
         disarm();
@@ -105,7 +104,7 @@
             return;
         }
         if (armed !== 'revoke') {
-            arm('revoke', 'Press Remove again. Scripts that use the token stop working.');
+            arm('revoke', 'Press Remove token again. Scripts that use the token stop working.');
             return;
         }
         disarm();
