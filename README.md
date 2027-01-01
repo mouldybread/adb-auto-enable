@@ -256,6 +256,7 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 2. Verify the device IP address on the main app screen.
 3. Ensure you are accessing from the same network subnet: `https://device-ip:9093`. The web server speaks HTTPS only, so an `http://` address does not work, and the browser warns once about the self-signed certificate.
 4. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
+5. After an update of the app, the service starts again on its own.
 
 ##  How It Works
 
@@ -267,6 +268,8 @@ The web server runs on port 9093 in a foreground service. If you can't access it
 6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for a lookup (mDNS, then the port scan) that only feeds the **Wireless Debugging Port** row.
 7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
 8. **Done!**: ADB is available on your target port for external connections!
+
+When the app is updated, `BootReceiver` starts `AdbConfigService` again without the boot steps, as opening the app does, so the web interface and ESPHome API come back.
 
 With port switching off, steps 6 and 7 are skipped and the app keeps watching for network changes instead (see [Recovery after network changes](#recovery-after-network-changes)).
 
