@@ -28,7 +28,7 @@ There are three ways to authenticate:
    curl -k -b cookies.txt https://your-device-ip:9093/api/status
    ```
 
-3. Send an API token in the `Authorization` header. This suits Home Assistant and scripts best: the token is not rate limited, so wrong codes from other devices cannot lock it out. Make it on the web interface (**API Token**, **Make token**) or with `POST /api/token/regenerate`. It is 64 hex characters and shown once; the device keeps only its hash. A wrong token gets `401` and never falls back to the code.
+3. Send an API token in the `Authorization` header. This suits Home Assistant and scripts best: the token is not rate limited, so wrong codes from other devices cannot lock it out. Generate it on the web interface (**API Token**, **Generate token**) or with `POST /api/token/regenerate`. It is 64 hex characters and shown once; the device keeps only its hash. A wrong token gets `401` and never falls back to the code.
 
    ```bash
    curl -k -H 'Authorization: Bearer <token>' https://your-device-ip:9093/api/status
@@ -101,7 +101,7 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 | `GET /api/esphome/key` | The ESPHome encryption key |
 | `POST /api/esphome/regenerate-key` | Make a new key and disconnect every client |
 | `GET /api/token` | Whether an API token exists |
-| `POST /api/token/regenerate` | Make a new API token |
+| `POST /api/token/regenerate` | Generate a new API token |
 | `POST /api/token/revoke` | Remove the API token |
 
 ### `POST /api/login`
@@ -298,7 +298,7 @@ curl -k -H 'Authorization: Bearer <token>' https://your-device-ip:9093/api/token
 
 ### `POST /api/token/regenerate`
 
-Makes a new API token, replacing any old one, and returns `{"success":true,"message":"...","token":"<64 hex characters>"}`. This is the only time the token is shown. No form fields.
+Generates a new API token, replacing any old one, and returns `{"success":true,"message":"...","token":"<64 hex characters>"}`. This is the only time the token is shown. No form fields.
 
 ```bash
 curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/token/regenerate

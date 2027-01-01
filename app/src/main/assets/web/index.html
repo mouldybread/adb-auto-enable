@@ -181,7 +181,7 @@
         <h2><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>API Token</h2>
         <div class="esphome-list">
             <div class="status-row">
-                <div class="status-label">Token</div>
+                <div class="status-label" title="For Home Assistant and scripts. Send it as Authorization: Bearer followed by the token. Wrong codes from other devices cannot lock it out. A new access code removes it">Token</div>
                 <div class="status-value" id="token-state">Checking…</div>
                 <div class="esphome-actions">
                     <button type="button" id="token-make" class="small secondary" disabled>Generate token</button>
@@ -189,11 +189,8 @@
                 </div>
             </div>
             <div class="status-row hidden" id="token-row">
-                <div class="status-label">New token</div>
-                <div class="status-value">
-                    <div class="esphome-key" id="token-value"></div>
-                    <p class="hint">Shown only once. Copy it now.</p>
-                </div>
+                <div class="status-label" title="Shown only once. Copy it now">New token</div>
+                <div class="status-value esphome-key" id="token-value"></div>
                 <div class="esphome-actions">
                     <button type="button" id="token-copy" class="small secondary">Copy</button>
                     <button type="button" id="token-hide" class="small secondary">Hide</button>
