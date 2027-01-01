@@ -39,7 +39,7 @@ Browsers without a session see a login page instead of the web interface.
 ### Rate limits
 
 - After 5 wrong codes from one address, that address is locked out for 1 minute. Each further lockout doubles the wait, up to 1 hour.
-- 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears. Someone on the network can keep this going for as long as they keep sending wrong codes.
+- 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears. Someone on the network can keep this going for as long as they keep sending wrong codes. An address that repeats the same wrong code, such as a script with a stale code, counts towards its own lockout but only once towards the twenty.
 - Requests that use a valid session cookie or the API token are not affected.
 - Lockout counters are kept in memory and reset when the web server restarts.
 
