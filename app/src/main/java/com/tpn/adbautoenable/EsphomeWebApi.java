@@ -29,7 +29,7 @@ final class EsphomeWebApi {
         return NetworkUtils.getDeviceProtectedPrefs(context, PREFS_NAME);
     }
 
-    /** The state of the feature. The port is the one really bound, or 6053 when nothing runs. */
+    /** The state of the feature. The port is the one really bound, or 6056 when nothing runs. */
     static String status(Context context) {
         SharedPreferences prefs = prefs(context);
         EsphomeHost host = EsphomeHost.active();

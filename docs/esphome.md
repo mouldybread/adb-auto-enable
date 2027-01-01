@@ -21,10 +21,12 @@ The key is only ever shown in the web interface. If you turned the web interface
 
 ## The port
 
-The app prefers port **6053**. If another program holds it, the app uses the first free port from 6054 up to 6072 (20 ports in all). This happens when another ESPHome app, such as Stream Viewer or DisplayLauncher, runs on the same device. A debug and a release build of this app on one device also compete for 6053.
+The app prefers port **6056**. If another program holds it, the app uses the first free port from 6057 up to 6075 (20 ports in all). This happens when another ESPHome app, such as Stream Viewer or DisplayLauncher, runs on the same device. A debug and a release build of this app on one device also compete for 6056.
 
-- The port really in use is shown in the ESPHome box and in `GET /api/esphome/status`. While the server is not running the box shows 6053, the preferred port.
-- Every start begins at 6053 again. Nothing is remembered.
+Each of these ESPHome apps has its own default port, so several of them on one device do not take each other's port when they start in a different order: Glasshouse 6053, DisplayLauncher 6054, Stream Viewer 6055, ADB Auto Enable 6056. Before this change the app started at 6053. The fallback to the next free port is kept for anything else that holds the port.
+
+- The port really in use is shown in the ESPHome box and in `GET /api/esphome/status`. While the server is not running the box shows 6056, the preferred port.
+- Every start begins at 6056 again. Nothing is remembered.
 - A device added to Home Assistant **by hand** keeps the port it was given. If the port changes, give Home Assistant the new one. Whether Home Assistant follows a changed port for a discovered device has not been checked yet.
 
 ## The key
@@ -89,7 +91,7 @@ Not offered, on purpose: reset pairing, the web interface switch, regenerating t
 
 - **Not discovered:** add it by hand with the device IP, the port from the ESPHome box and the key.
 - **Invalid key:** copy the key again. After **Regenerate key** Home Assistant needs the new one.
-- **Not on port 6053:** another program holds it. Use the port shown in the ESPHome box.
+- **Not on port 6056:** another program holds it. Use the port shown in the ESPHome box.
 - **Entities not updating:** the app pushes changes about once a second, and probes of the target port at most every 15 seconds.
 
 See [API.md](API.md) for the routes and [design/esphome.md](design/esphome.md) for the design.

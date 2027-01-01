@@ -29,10 +29,10 @@ public class PortFallbackTest {
         }
     }
 
-    @Test public void theDefaultsAreTwentyPortsFrom6053() {
-        assertEquals(6053, EsphomeSettings.PREFERRED_PORT);
+    @Test public void theDefaultsAreTwentyPortsFrom6056() {
+        assertEquals(6056, EsphomeSettings.PREFERRED_PORT);
         assertEquals(20, EsphomeSettings.PORT_COUNT);
-        assertEquals(6072, EsphomeSettings.LAST_PORT);
+        assertEquals(6075, EsphomeSettings.LAST_PORT);
     }
 
     @Test public void usesTheFirstPortWhenItIsFree() throws Exception {

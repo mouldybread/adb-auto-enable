@@ -255,7 +255,7 @@ public class EsphomeServerTest {
     @Test public void reportsThePreferredPortBeforeItStarts() {
         EsphomeServer server = newServer(20000, 3, true);
         assertFalse(server.isRunning());
-        assertEquals(6053, server.getPort());
+        assertEquals(6056, server.getPort());
     }
 
     @Test public void stopClosesTheClientsAndFreesThePort() throws Exception {

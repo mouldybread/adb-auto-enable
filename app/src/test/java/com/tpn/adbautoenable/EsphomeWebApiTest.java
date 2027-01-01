@@ -18,12 +18,12 @@ public class EsphomeWebApiTest {
     }
 
     @Test public void aMissingNameIsAnEmptyString() {
-        assertTrue(EsphomeWebApi.statusJson(false, false, false, null, 6053, 0)
+        assertTrue(EsphomeWebApi.statusJson(false, false, false, null, 6056, 0)
                 .contains("\"name\":\"\""));
     }
 
     @Test public void theStatusAnswerNeverHasAKey() {
-        String json = EsphomeWebApi.statusJson(true, true, true, "adb-auto-enable-0a1b2c", 6053, 1);
+        String json = EsphomeWebApi.statusJson(true, true, true, "adb-auto-enable-0a1b2c", 6056, 1);
         assertFalse(json.contains("key"));
     }
 

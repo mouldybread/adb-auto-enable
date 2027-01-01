@@ -7,7 +7,7 @@
 #   bash .github/scripts/emulator-esphome-test.sh [path/to/app-debug.apk]
 #
 # What it checks:
-#   1. With the feature off (the default) nothing listens on 6053 to 6072.
+#   1. With the feature off (the default) nothing listens on 6056 to 6075.
 #   2. Turning it on opens one port in that range, and the status says which.
 #   3. The real aioesphomeapi client connects over the encrypted connection with the key from
 #      GET /api/esphome/key, lists the 16 entities and reads their states. This is the first run
@@ -67,7 +67,7 @@ expect_status() { # description expected
   if [[ "$STATUS" == "$2" ]]; then pass "$1 -> $2"; else fail "$1: expected $2, got ${STATUS} ($(head -c 160 "$WORK/b" | tr '\r\n' '  '))"; fi
 }
 
-# The ports from 6053 to 6072 that have a listener on the device, one per line.
+# The ports from 6056 to 6075 that have a listener on the device, one per line.
 listening_ports() {
   adb shell cat /proc/net/tcp /proc/net/tcp6 2> /dev/null | tr -d '\r' | python3 -c '
 import sys
@@ -78,7 +78,7 @@ for line in sys.stdin:
             port = int(f[1].rsplit(":", 1)[1], 16)
         except ValueError:
             continue
-        if 6053 <= port <= 6072:
+        if 6056 <= port <= 6075:
             print(port)' | sort -un
 }
 no_listener() { [[ -z "$(listening_ports)" ]]; }
@@ -148,8 +148,8 @@ http GET /api/esphome/status
 expect_status "GET /api/esphome/status" 200
 [[ "$(jget "$WORK/b" enabled)" == "false" ]] && pass "the feature is off" || fail "enabled is not false at the start"
 [[ "$(jget "$WORK/b" running)" == "false" ]] && pass "the server is not running" || fail "running is not false at the start"
-[[ "$(jget "$WORK/b" port)" == "6053" ]] && pass "the status shows 6053, the preferred port" || fail "port is not 6053 while the server is not running"
-if no_listener; then pass "nothing listens on 6053 to 6072"; else fail "a listener is open on: $(listening_ports | tr '\n' ' ')"; fi
+[[ "$(jget "$WORK/b" port)" == "6056" ]] && pass "the status shows 6056, the preferred port" || fail "port is not 6056 while the server is not running"
+if no_listener; then pass "nothing listens on 6056 to 6075"; else fail "a listener is open on: $(listening_ports | tr '\n' ' ')"; fi
 
 # ---------------------------------------------------------------------------------------------
 section "2. Turn it on"
@@ -164,7 +164,7 @@ if [[ ! "$ES_PORT" =~ ^[0-9]+$ ]]; then
   fail "the server did not start within a minute"
 else
   pass "the server is running on port ${ES_PORT}"
-  if [[ "$ES_PORT" -ge 6053 && "$ES_PORT" -le 6072 ]]; then pass "the port is in 6053 to 6072"; else fail "port ${ES_PORT} is outside 6053 to 6072"; fi
+  if [[ "$ES_PORT" -ge 6056 && "$ES_PORT" -le 6075 ]]; then pass "the port is in 6056 to 6075"; else fail "port ${ES_PORT} is outside 6056 to 6075"; fi
   listening_ports | grep -qx "$ES_PORT" && pass "the device has a listener on ${ES_PORT}" || fail "no listener on ${ES_PORT}"
   [[ "$(listening_ports | wc -l | tr -d ' ')" == "1" ]] && pass "it is the only listener in the range" || fail "more than one listener: $(listening_ports | tr '\n' ' ')"
 
@@ -218,7 +218,7 @@ fi
 section "6. Turn it off"
 http POST /api/esphome/settings -d "enabled=false"
 expect_status "POST /api/esphome/settings enabled=false" 200
-if wait_for "no listener on 6053 to 6072" 15 no_listener; then pass "the port is closed again"; else fail "a listener is still open on: $(listening_ports | tr '\n' ' ')"; fi
+if wait_for "no listener on 6056 to 6075" 15 no_listener; then pass "the port is closed again"; else fail "a listener is still open on: $(listening_ports | tr '\n' ' ')"; fi
 http GET /api/esphome/status
 [[ "$(jget "$WORK/b" running)" == "false" ]] && pass "the status shows the server stopped" || fail "running is not false after turning the feature off"
 
