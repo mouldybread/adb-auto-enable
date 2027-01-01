@@ -89,6 +89,7 @@ function handle(req, res) {
     }
     if (route === '/api/status') return send(res, 200, JSON_TYPE, JSON.stringify(STATUS));
     if (route === '/api/esphome/status') return send(res, 200, JSON_TYPE, JSON.stringify(ESPHOME_STATUS));
+    if (route === '/api/token') return send(res, 200, JSON_TYPE, JSON.stringify({ exists: true }));
     if (route === '/api/logs') return send(res, 200, JSON_TYPE, JSON.stringify({ logs: LOGS }));
     if (route.startsWith('/api/')) return send(res, 200, JSON_TYPE, '{}');
 

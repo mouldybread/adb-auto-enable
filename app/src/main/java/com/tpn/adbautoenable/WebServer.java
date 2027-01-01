@@ -137,7 +137,8 @@ public class WebServer extends NanoHTTPD {
 
         AccessControl.Result auth = authenticate(session);
         if (auth.outcome != AccessControl.Outcome.OK) {
-            if (uri.startsWith("/api/") || uri.equals("/app.js") || uri.equals("/esphome.js")) {
+            if (uri.startsWith("/api/") || uri.equals("/app.js") || uri.equals("/esphome.js")
+                    || uri.equals("/token.js")) {
                 return authFailure(auth);
             }
             return newFixedLengthResponse(getLoginHTML());
@@ -149,6 +150,8 @@ public class WebServer extends NanoHTTPD {
             return serveAsset("web/app.js", "application/javascript; charset=utf-8");
         } else if (uri.equals("/esphome.js")) {
             return serveAsset("web/esphome.js", "application/javascript; charset=utf-8");
+        } else if (uri.equals("/token.js")) {
+            return serveAsset("web/token.js", "application/javascript; charset=utf-8");
         } else {
             return newFixedLengthResponse(getHTML());
         }
@@ -188,6 +191,12 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleEsphomeRegenerateKey() : methodNotAllowed("POST");
             case "/api/logout":
                 return method == Method.POST ? handleLogout(session) : methodNotAllowed("POST");
+            case "/api/token":
+                return method == Method.GET ? handleTokenStatus() : methodNotAllowed("GET");
+            case "/api/token/regenerate":
+                return method == Method.POST ? handleTokenRegenerate() : methodNotAllowed("POST");
+            case "/api/token/revoke":
+                return method == Method.POST ? handleTokenRevoke() : methodNotAllowed("POST");
             default:
                 return jsonResponse(Response.Status.NOT_FOUND, ApiJson.error("Unknown endpoint: " + uri));
         }
@@ -240,12 +249,21 @@ public class WebServer extends NanoHTTPD {
         return ip == null ? "unknown" : ip;
     }
 
-    /** A valid session cookie wins; otherwise an X-Access-Code header is checked (and rate limited). */
+    /**
+     * A valid session cookie wins. Then an {@code Authorization: Bearer} API token is checked: a
+     * match is accepted and anything else is refused, without the rate limiter and without
+     * falling back to the code. Otherwise an X-Access-Code header is checked (and rate limited).
+     */
     private AccessControl.Result authenticate(IHTTPSession session) {
         Map<String, String> headers = session.getHeaders();
         String token = readCookie(headers.get("cookie"), COOKIE_NAME);
         if (token != null && access.isValidSession(token)) {
             return AccessControl.Result.of(AccessControl.Outcome.OK);
+        }
+        String bearer = AccessControl.bearerToken(headers.get("authorization"));
+        if (bearer != null) {
+            return AccessControl.Result.of(access.isValidApiToken(bearer)
+                    ? AccessControl.Outcome.OK : AccessControl.Outcome.WRONG_TOKEN);
         }
         String code = headers.get("x-access-code");
         if (code == null) {
@@ -262,6 +280,8 @@ public class WebServer extends NanoHTTPD {
             response.addHeader("Retry-After", Long.toString(result.retryAfterSeconds));
         } else if (result.outcome == AccessControl.Outcome.WRONG_CODE) {
             response = jsonResponse(Response.Status.UNAUTHORIZED, ApiJson.error("Wrong access code."));
+        } else if (result.outcome == AccessControl.Outcome.WRONG_TOKEN) {
+            response = jsonResponse(Response.Status.UNAUTHORIZED, ApiJson.error("Wrong API token."));
         } else {
             response = jsonResponse(Response.Status.UNAUTHORIZED, ApiJson.error(
                     "Access code required. Log in with POST /api/login or send the X-Access-Code header."));
@@ -299,6 +319,31 @@ public class WebServer extends NanoHTTPD {
         Response response = jsonResponse(Response.Status.OK, ApiJson.success("Logged out"));
         response.addHeader("Set-Cookie", sessionCookie("", 0));
         return response;
+    }
+
+    // ---- API token ------------------------------------------------------------------------
+    // The token is in one answer only, the one of /api/token/regenerate. It is never logged.
+
+    private Response handleTokenStatus() {
+        return jsonResponse(Response.Status.OK, "{\"exists\":" + access.hasApiToken() + "}");
+    }
+
+    private Response handleTokenRegenerate() {
+        try {
+            boolean replaced = access.hasApiToken();
+            String token = access.regenerateApiToken();
+            Log.i(TAG, "Web API: API token " + (replaced ? "replaced" : "made"));
+            return jsonResponse(Response.Status.OK, "{\"success\":true,\"message\":"
+                    + ApiJson.quote("New API token made. It is shown once") + ",\"token\":" + ApiJson.quote(token) + "}");
+        } catch (Exception e) {
+            return internalError("API token error", e);
+        }
+    }
+
+    private Response handleTokenRevoke() {
+        access.revokeApiToken();
+        Log.i(TAG, "Web API: API token removed");
+        return jsonResponse(Response.Status.OK, ApiJson.success("API token removed"));
     }
 
     // ---- Endpoints ------------------------------------------------------------------------

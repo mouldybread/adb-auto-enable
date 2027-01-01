@@ -333,6 +333,33 @@ expect_status "other session after logout of the first" 200
 TOKEN_KEEP="$TOKEN1"
 
 # ---------------------------------------------------------------------------------------------
+section "2b. API token"
+FAKE_TOKEN="$(printf 'f%.0s' $(seq 1 64))"
+http GET /api/token "${AUTH[@]}"
+expect_status "token status" 200
+expect_json "token status on a fresh install" exists false
+http GET /api/status -H "Authorization: Bearer ${FAKE_TOKEN}"
+expect_status "a bearer token before one exists" 401
+expect_body "wrong token message" "Wrong API token"
+http POST /api/token/regenerate "${AUTH[@]}"
+expect_status "make a token" 200
+API_TOKEN="$(jget token)"
+[[ "$API_TOKEN" =~ ^[0-9a-f]{64}$ ]] && pass "the API token is 64 hex characters" || fail "unexpected API token format"
+TOKENS+=("$API_TOKEN")
+BEARER=(-H "Authorization: Bearer ${API_TOKEN}")
+http GET /api/status "${BEARER[@]}"
+expect_status "the API token alone" 200
+http GET /api/token "${BEARER[@]}"
+expect_json "token status with a token" exists true
+grep -qF "$API_TOKEN" "$WORK/b" && fail "the token status returns the token" || pass "the token status never returns the token"
+http GET /api/status -H "Authorization: Bearer ${FAKE_TOKEN}" "${AUTH[@]}"
+expect_status "a wrong token does not fall back to the right code" 401
+http GET /api/status -H "Authorization: Basic dXNlcjpwYXNz" "${AUTH[@]}"
+expect_status "another Authorization scheme falls through to the code" 200
+sleep 1
+grep -qF "$API_TOKEN" <<< "$(prefs_xml)" && fail "the raw API token is stored on the device" || pass "the raw API token is not stored"
+
+# ---------------------------------------------------------------------------------------------
 section "3. Every endpoint behaves as documented"
 http GET /api/status "${AUTH[@]}"
 expect_status "GET /api/status" 200
@@ -452,6 +479,8 @@ else
       expect_status "old code after regeneration" 401
       http GET /api/status -H "Cookie: adb_session=${TOKEN_KEEP}"
       expect_status "old session after regeneration" 401
+      http GET /api/status "${BEARER[@]}"
+      expect_status "old API token after regeneration" 401
       http GET /api/status "${AUTH[@]}"
       expect_status "new code" 200
       login "$NEW_CODE"
@@ -459,6 +488,11 @@ else
       TOKEN_KEEP="$TOKEN"
       http GET /api/status -H "Cookie: adb_session=${TOKEN_KEEP}"
       expect_status "new session" 200
+      http POST /api/token/regenerate "${AUTH[@]}"
+      expect_status "make a token with the new code" 200
+      API_TOKEN="$(jget token)"
+      TOKENS+=("$API_TOKEN")
+      BEARER=(-H "Authorization: Bearer ${API_TOKEN}")
     else
       fail "the code did not change after tapping Generate (old ${OLD_CODE}, now ${NEW_CODE:-none})"
     fi
@@ -500,6 +534,12 @@ login "$ACCESS_CODE"
 expect_status "login while locked out" 429
 http GET /api/status -H "Cookie: adb_session=${TOKEN_KEEP}"
 expect_status "an existing session still works while the address is locked out" 200
+http GET /api/status "${BEARER[@]}"
+expect_status "the API token still works while the address is locked out" 200
+http POST /api/token/revoke "${BEARER[@]}"
+expect_status "remove the API token" 200
+http GET /api/status "${BEARER[@]}"
+expect_status "a removed API token" 401
 http GET /api/status
 expect_status "no code at all while locked out" 401
 

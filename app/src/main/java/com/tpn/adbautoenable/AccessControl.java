@@ -11,8 +11,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The 6-digit access code for the web server, the sessions created by logging in with it, and
- * the limits on wrong guesses. Contains no Android code so it can be unit tested.
+ * The 6-digit access code for the web server, the sessions created by logging in with it, the
+ * limits on wrong guesses, and the optional API token. Contains no Android code so it can be
+ * unit tested.
+ *
+ * The API token is for Home Assistant and scripts. There is none until one is made. It has 256
+ * bits and only its SHA-256 hash is stored, so it is shown once. It cannot be guessed, so it is
+ * not rate limited: a lockout caused by someone else's wrong codes does not shut it out. A new
+ * access code removes it.
  */
 final class AccessControl {
 
@@ -27,7 +33,7 @@ final class AccessControl {
         long now();
     }
 
-    enum Outcome { OK, MISSING, WRONG_CODE, LOCKED }
+    enum Outcome { OK, MISSING, WRONG_CODE, WRONG_TOKEN, LOCKED }
 
     static final class Result {
         final Outcome outcome;
@@ -58,6 +64,7 @@ final class AccessControl {
 
     private static final String KEY_CODE = "access_code";
     private static final String KEY_SESSIONS = "access_sessions";
+    static final String KEY_API_TOKEN = "api_token_hash";
     private static final int MAX_TRACKED_CLIENTS = 1000;
 
     private static final class Attempts {
@@ -87,12 +94,58 @@ final class AccessControl {
         return newCode(null);
     }
 
-    /** Replaces the code and logs out every session. */
+    /**
+     * Replaces the code, logs out every session and removes the API token, so nobody who knew
+     * the old code keeps a way in.
+     */
     synchronized String regenerateCode() {
         String previous = store.getString(KEY_CODE);
         String code = newCode(previous);
         store.putString(KEY_SESSIONS, "");
+        store.putString(KEY_API_TOKEN, "");
         return code;
+    }
+
+    /** True when an API token has been made and not removed. */
+    synchronized boolean hasApiToken() {
+        String stored = store.getString(KEY_API_TOKEN);
+        return stored != null && !stored.isEmpty();
+    }
+
+    /** Makes a new API token, replacing any old one, and returns it. Only its hash is kept. */
+    synchronized String regenerateApiToken() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String token = toHex(bytes);
+        store.putString(KEY_API_TOKEN, hash(token));
+        return token;
+    }
+
+    synchronized void revokeApiToken() {
+        store.putString(KEY_API_TOKEN, "");
+    }
+
+    /** Constant-time check of a supplied API token. Never counts as a wrong code. */
+    synchronized boolean isValidApiToken(String token) {
+        if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH || !hasApiToken()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                store.getString(KEY_API_TOKEN).getBytes(StandardCharsets.UTF_8),
+                hash(token.trim()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The token from an {@code Authorization: Bearer} header, or null for any other header. */
+    static String bearerToken(String header) {
+        if (header == null) {
+            return null;
+        }
+        String value = header.trim();
+        if (value.length() < 7 || !value.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return null;
+        }
+        String token = value.substring(7).trim();
+        return token.isEmpty() ? null : token;
     }
 
     /**

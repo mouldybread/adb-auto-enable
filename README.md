@@ -159,10 +159,10 @@ The page checks every 5 seconds, so it can take a few seconds to catch up. The s
 
 ## Web Interface and API
 
-The web interface (`https://your-device-ip:9093`) and the HTTPS API need a 6-digit **access code**. The device generates it and shows it on the app's main screen. **Generate new code** on that screen replaces it and logs out every browser and script.
+The web interface (`https://your-device-ip:9093`) and the HTTPS API need a 6-digit **access code**. The device generates it and shows it on the app's main screen. **Generate new code** on that screen replaces it, logs out every browser and script, and removes the API token.
 
 - **Browser:** enter the code on the login page. The browser stays logged in for a year, or until you log out or generate a new code.
-- **Scripts:** send the code in an `X-Access-Code` header, or log in once with `POST /api/login` and reuse the session cookie.
+- **Scripts and Home Assistant:** make an API token on the web interface (**API Token**) and send it as `Authorization: Bearer <token>`. Wrong codes from other devices cannot lock it out. The code in an `X-Access-Code` header, or a session cookie from `POST /api/login`, also work.
 
 ```bash
 curl -k -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/status

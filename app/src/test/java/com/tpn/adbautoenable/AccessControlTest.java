@@ -168,4 +168,86 @@ public class AccessControlTest {
         assertFalse(access.isValidSession(first));
         assertTrue(access.isValidSession(last));
     }
+
+    @Test
+    public void thereIsNoApiTokenUntilOneIsMade() {
+        assertFalse(access.hasApiToken());
+        assertFalse(access.isValidApiToken("0000000000000000000000000000000000000000000000000000000000000000"));
+        assertFalse(access.isValidApiToken(""));
+        assertFalse(access.isValidApiToken(null));
+    }
+
+    @Test
+    public void aNewApiTokenIs64HexAndOnlyItsHashIsStored() {
+        String token = access.regenerateApiToken();
+        assertTrue(token.matches("[0-9a-f]{64}"));
+        assertTrue(access.hasApiToken());
+        assertTrue(access.isValidApiToken(token));
+        String stored = data.get(AccessControl.KEY_API_TOKEN);
+        assertNotEquals(token, stored);
+        assertFalse(stored.contains(token));
+    }
+
+    @Test
+    public void regeneratingTheApiTokenReplacesTheOldOne() {
+        String first = access.regenerateApiToken();
+        String second = access.regenerateApiToken();
+        assertNotEquals(first, second);
+        assertFalse(access.isValidApiToken(first));
+        assertTrue(access.isValidApiToken(second));
+    }
+
+    @Test
+    public void revokingTheApiTokenRemovesIt() {
+        String token = access.regenerateApiToken();
+        access.revokeApiToken();
+        assertFalse(access.hasApiToken());
+        assertFalse(access.isValidApiToken(token));
+    }
+
+    @Test
+    public void aNewAccessCodeRemovesTheApiToken() {
+        String token = access.regenerateApiToken();
+        access.regenerateCode();
+        assertFalse(access.hasApiToken());
+        assertFalse(access.isValidApiToken(token));
+    }
+
+    @Test
+    public void wrongApiTokensDoNotCountAsWrongCodes() {
+        access.regenerateApiToken();
+        for (int i = 0; i < 50; i++) {
+            assertFalse(access.isValidApiToken("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"));
+        }
+        assertEquals(OK, access.checkCode("a", access.getOrCreateCode()).outcome);
+    }
+
+    @Test
+    public void theApiTokenStillWorksDuringTheGlobalLockout() {
+        String token = access.regenerateApiToken();
+        for (int i = 0; i < AccessControl.GLOBAL_MAX_FAILURES; i++) {
+            access.checkCode("client-" + i, wrong());
+        }
+        assertEquals(LOCKED, access.checkCode("someone", access.getOrCreateCode()).outcome);
+        assertTrue(access.isValidApiToken(token));
+    }
+
+    @Test
+    public void onlyTheBearerSchemeIsRead() {
+        assertEquals("abc", AccessControl.bearerToken("Bearer abc"));
+        assertEquals("abc", AccessControl.bearerToken("  bearer   abc  "));
+        assertEquals(null, AccessControl.bearerToken("Basic dXNlcjpwYXNz"));
+        assertEquals(null, AccessControl.bearerToken("Bearer "));
+        assertEquals(null, AccessControl.bearerToken(null));
+    }
+
+    @Test
+    public void overlongApiTokensAreRefused() {
+        access.regenerateApiToken();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i <= AccessControl.MAX_TOKEN_LENGTH; i++) {
+            sb.append('a');
+        }
+        assertFalse(access.isValidApiToken(sb.toString()));
+    }
 }

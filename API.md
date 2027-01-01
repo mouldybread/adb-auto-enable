@@ -11,9 +11,9 @@ curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/switc
 
 ## Authentication
 
-Every endpoint except `POST /api/login` needs the 6-digit access code. The code is shown on the main screen of the app on the device. The **Generate new code** button there replaces it and logs out every browser and script.
+Every endpoint except `POST /api/login` needs the 6-digit access code. The code is shown on the main screen of the app on the device. The **Generate new code** button there replaces it, logs out every browser and script, and removes the API token.
 
-There are two ways to use it:
+There are three ways to authenticate:
 
 1. Send it on every request in the `X-Access-Code` header:
 
@@ -28,13 +28,19 @@ There are two ways to use it:
    curl -k -b cookies.txt https://your-device-ip:9093/api/status
    ```
 
+3. Send an API token in the `Authorization` header. This suits Home Assistant and scripts best: the token is not rate limited, so wrong codes from other devices cannot lock it out. Make it on the web interface (**API Token**, **Make token**) or with `POST /api/token/regenerate`. It is 64 hex characters and shown once; the device keeps only its hash. A wrong token gets `401` and never falls back to the code.
+
+   ```bash
+   curl -k -H 'Authorization: Bearer <token>' https://your-device-ip:9093/api/status
+   ```
+
 Browsers without a session see a login page instead of the web interface.
 
 ### Rate limits
 
 - After 5 wrong codes from one address, that address is locked out for 1 minute. Each further lockout doubles the wait, up to 1 hour.
-- 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears.
-- Requests that use a valid session cookie are not affected.
+- 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears. Someone on the network can keep this going for as long as they keep sending wrong codes.
+- Requests that use a valid session cookie or the API token are not affected.
 - Lockout counters are kept in memory and reset when the web server restarts.
 
 A locked-out request gets `429` with a `Retry-After` header (seconds).
@@ -94,6 +100,9 @@ Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that
 | `POST /api/esphome/settings` | Turn the feature or its controls on or off |
 | `GET /api/esphome/key` | The ESPHome encryption key |
 | `POST /api/esphome/regenerate-key` | Make a new key and disconnect every client |
+| `GET /api/token` | Whether an API token exists |
+| `POST /api/token/regenerate` | Make a new API token |
+| `POST /api/token/revoke` | Remove the API token |
 
 ### `POST /api/login`
 
@@ -279,9 +288,33 @@ Saves a new key, then disconnects every connected client. Home Assistant needs t
 curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/esphome/regenerate-key
 ```
 
+### `GET /api/token`
+
+Returns `{"exists":true}` or `{"exists":false}`. It never returns the token.
+
+```bash
+curl -k -H 'Authorization: Bearer <token>' https://your-device-ip:9093/api/token
+```
+
+### `POST /api/token/regenerate`
+
+Makes a new API token, replacing any old one, and returns `{"success":true,"message":"...","token":"<64 hex characters>"}`. This is the only time the token is shown. No form fields.
+
+```bash
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/token/regenerate
+```
+
+### `POST /api/token/revoke`
+
+Removes the API token. Returns `{"success":true,"message":"API token removed"}`. No form fields.
+
+```bash
+curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/token/revoke
+```
+
 ## Static content
 
-`/style.css`, `/login.js`, `/session.js` and `/theme.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` and `/esphome.js` need authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
+`/style.css`, `/login.js`, `/session.js` and `/theme.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js`, `/esphome.js` and `/token.js` need authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
 
 ## Changes from earlier versions
 
@@ -294,6 +327,8 @@ curl -k -X POST -H 'X-Access-Code: 123456' https://your-device-ip:9093/api/espho
 - `/api/status` has two more fields, `secureSettingsGranted` and `wirelessDebuggingOn`, and there is a new endpoint, `POST /api/permission`.
 - `/api/status` has three more fields, `reconcileActive`, `lastReconcile` and `lastReconcileAt`, and there is a new endpoint, `POST /api/findport`. The `Host` check also accepts the device's other numeric addresses, including VPN addresses.
 - New endpoints for the Home Assistant (ESPHome) feature: `GET /api/esphome/status`, `POST /api/esphome/settings`, `GET /api/esphome/key` and `POST /api/esphome/regenerate-key`.
+
+- The API token is new: `Authorization: Bearer <token>`, with `GET /api/token`, `POST /api/token/regenerate` and `POST /api/token/revoke`. It is optional; the code and the session cookie work as before. **Generate new code** now also removes the token.
 
 ## Limitations
 

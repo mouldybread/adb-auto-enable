@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         newCodeButton.setText("Generate new code");
         newCodeButton.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Generate a new access code?")
-                .setMessage("Every browser and script using the current code will be logged out.")
+                .setMessage("Every browser and script using the current code will be logged out, and the API token will be removed.")
                 .setPositiveButton("Generate", (dialog, which) ->
                         codeText.setText(accessCodeLine(access.regenerateCode())))
                 .setNegativeButton("Cancel", null)
